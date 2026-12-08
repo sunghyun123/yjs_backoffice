@@ -60,6 +60,21 @@ class DashboardStateStore:
                 state_hash TEXT PRIMARY KEY,
                 expires_at TEXT NOT NULL
             );
+
+            -- AI 오늘 브리핑: KST 날짜 하나에 한 행. calls는 그날 AI 호출 횟수(비용 상한의 근거).
+            CREATE TABLE IF NOT EXISTS briefing_day (
+                day           TEXT PRIMARY KEY,
+                fingerprint   TEXT NOT NULL DEFAULT '',
+                text          TEXT,
+                generated_at  TEXT,
+                attempted_at  TEXT,
+                calls         INTEGER NOT NULL DEFAULT 0,
+                error_type    TEXT,
+                model         TEXT,
+                input_tokens  INTEGER,
+                output_tokens INTEGER,
+                elapsed_ms    INTEGER
+            );
             """
         )
         setting_columns = {
@@ -200,6 +215,28 @@ class DashboardStateStore:
             )
             self._connection.commit()
         return cursor.rowcount > 0
+
+    def get_briefing_day(self, day: date) -> dict[str, object] | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM briefing_day WHERE day = ?", (day.isoformat(),)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def save_briefing_day(self, day: date, values: dict[str, object]) -> None:
+        columns = ["day", *values]
+        placeholders = ", ".join("?" for _ in columns)
+        updates = ", ".join(f"{name} = excluded.{name}" for name in values)
+        with self._lock:
+            self._connection.execute(
+                f"INSERT INTO briefing_day({', '.join(columns)}) VALUES({placeholders}) "
+                f"ON CONFLICT(day) DO UPDATE SET {updates}",
+                (day.isoformat(), *values.values()),
+            )
+            # 30일보다 오래된 브리핑은 남길 이유가 없다(일정 제목이 저장소에 쌓이지 않게).
+            cutoff = (day - timedelta(days=30)).isoformat()
+            self._connection.execute("DELETE FROM briefing_day WHERE day < ?", (cutoff,))
+            self._connection.commit()
 
     def backup_if_due(self, *, force: bool = False) -> Path | None:
         if str(self._path) == ":memory:":

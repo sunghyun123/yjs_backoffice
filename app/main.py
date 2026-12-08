@@ -10,6 +10,13 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, RedirectResponse
 
+from app.briefing import (
+    BriefingGenerator,
+    BriefingRuntime,
+    BriefingSnapshot,
+    ClaudeBriefingGenerator,
+    DemoBriefingGenerator,
+)
 from app.config import PROJECT_ROOT, Settings, get_settings
 from app.domain import (
     DashboardSnapshot,
@@ -43,6 +50,7 @@ def create_app(
     google_collector: GoogleCollector | None = None,
     google_oauth_manager: Any | None = None,
     mail_day_reader: MailDayReader | None = None,
+    briefing_generator: BriefingGenerator | None = None,
 ) -> FastAPI:
     runtime_settings = settings or get_settings()
     runtime_repository = repository or _make_repository(runtime_settings)
@@ -68,6 +76,13 @@ def create_app(
         timezone=runtime_settings.timezone,
         eager_initial=runtime_settings.app_demo_mode,
     )
+    briefing_runtime = BriefingRuntime(
+        store=state_store,
+        google_snapshot=google_runtime.snapshot,
+        generator=briefing_generator or _make_briefing_generator(runtime_settings),
+        timezone=runtime_settings.timezone,
+        start_hour=runtime_settings.briefing_start_hour,
+    )
     oauth_manager = google_oauth_manager or GoogleOAuthManager(
         runtime_settings,
         service,
@@ -80,9 +95,11 @@ def create_app(
         app.state.google_runtime = google_runtime
         await runtime.start()
         await google_runtime.start()
+        await briefing_runtime.start()
         try:
             yield
         finally:
+            await briefing_runtime.stop()
             await google_runtime.stop()
             await runtime.stop()
 
@@ -110,11 +127,18 @@ def create_app(
         dashboard_runtime: DashboardRuntime = request.app.state.dashboard_runtime
         result = dashboard_runtime.health()
         result["google"] = google_runtime.health()
+        briefing_state = briefing_runtime.snapshot()
+        result["briefing"] = {"status": briefing_state.status, "calls": briefing_state.calls}
         return result
 
     @app.get("/api/google", response_model=GoogleWorkspaceSnapshot)
     async def google_data() -> GoogleWorkspaceSnapshot:
         return google_runtime.snapshot()
+
+    @app.get("/api/briefing", response_model=BriefingSnapshot)
+    async def briefing() -> BriefingSnapshot:
+        # 저장된 결과만 읽는다. AI 호출은 서버 루프(BriefingRuntime.tick)에서만 일어난다.
+        return briefing_runtime.snapshot()
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
@@ -317,3 +341,11 @@ def _make_google_collector(settings: Settings) -> GoogleCollector:
         configured=settings.google_enabled,
         shared_drive_id=settings.google_shared_drive_id,
     )
+
+
+def _make_briefing_generator(settings: Settings) -> BriefingGenerator | None:
+    if settings.app_demo_mode:
+        return DemoBriefingGenerator()
+    if not settings.briefing_ai_ready:
+        return None
+    return ClaudeBriefingGenerator(settings.anthropic_api_key.get_secret_value())

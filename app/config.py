@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     google_redirect_uri: str = ""
     google_shared_drive_id: str = ""
 
+    # AI 오늘 브리핑(요구 3). 대표이사 동의(2026-12-08): 오늘(KST) 일정의 '시각+제목'만 Anthropic으로 보낸다.
+    # 키가 비어 있으면 AI를 부르지 않고 화면은 일정 목록으로 대신한다.
+    briefing_ai_enabled: bool = True
+    anthropic_api_key: SecretStr = SecretStr("")
+    # 이 시각(KST) 전에는 만들지 않는다. 자정 직후에 하루 2회 중 1회를 써 버리지 않게 한다.
+    briefing_start_hour: int = Field(default=6, ge=0, le=23)
+
     @field_validator("app_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -227,6 +234,10 @@ class Settings(BaseSettings):
             return None
         path = Path(raw_path)
         return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def briefing_ai_ready(self) -> bool:
+        return self.briefing_ai_enabled and bool(self.anthropic_api_key.get_secret_value())
 
     @property
     def google_authorized(self) -> bool:

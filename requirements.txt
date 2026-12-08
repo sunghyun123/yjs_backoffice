@@ -7,3 +7,4 @@ tzdata>=2025.2
 google-auth>=2.49,<3
 google-auth-oauthlib>=1.2,<2
 requests>=2.32,<3
+anthropic>=2.18,<3

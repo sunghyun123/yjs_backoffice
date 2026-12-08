@@ -66,11 +66,21 @@
   .sync strong { color: var(--text-soft); font-weight: 650; }
   .sync strong.is-failed { color: var(--red); }
 
-  /* AI 브리핑 줄: 세션 3 전까지 자리만 */
+  /* AI 브리핑 줄: 오늘(KST) 일정 한 문장. 실패·꺼짐이면 같은 자리에 일정 목록을 쓴다 */
   .briefing {
     display: flex; align-items: center; gap: 14px; padding: 14px 18px;
-    background: var(--surface); border: 1px dashed var(--line-strong); border-left: 4px solid var(--purple);
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--purple);
     border-radius: 12px;
+  }
+  .briefing p { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .briefing p.is-live { color: var(--text); font-weight: 600; }
+  .briefing p.is-failed { color: var(--text-soft); }
+  .briefing p.is-failed strong { color: var(--red); margin-right: 6px; }
+  .briefing .briefing-meta { flex: none; color: var(--text-faint); font-size: 13px; }
+  .briefing .briefing-meta.is-warn { color: var(--red); }
+  .briefing .briefing-open {
+    flex: none; border: 0; background: none; padding: 0; color: var(--purple);
+    font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
   }
   .ai-badge {
     flex: none; padding: 3px 9px; border-radius: 999px; background: var(--purple-soft);
@@ -226,10 +236,12 @@
     </div>
   </header>
 
-  <!-- 요구 3: AI 오늘 브리핑 (세션 3에서 연결) -->
+  <!-- 요구 3: AI 오늘 브리핑. 서버가 하루 최대 2회 만들어 저장한 문장을 읽기만 한다(/api/briefing) -->
   <div class="briefing" aria-label="AI 오늘 브리핑">
     <span class="ai-badge">AI 브리핑</span>
-    <p>준비 중 — 오늘 일정을 한 줄로 요약하는 기능이 곧 들어옵니다. 지금은 아래 '오늘 일정' 카드를 확인해 주세요.</p>
+    <p id="briefingText">불러오는 중</p>
+    <span class="briefing-meta" id="briefingMeta"></span>
+    <button type="button" class="briefing-open" id="briefingOpen">일정 보기 ›</button>
   </div>
 
   <section class="grid" aria-label="요약 카드">
@@ -640,6 +652,55 @@
       setText('googleUpdated', '실패');
       document.getElementById('googleUpdated').classList.add('is-failed');
       setGoogleStatus('Google API에 연결하지 못했습니다.', true);
+    }
+
+    // ── AI 브리핑 줄 ──────────────────────────────────────────
+    // 실패를 빈 줄로 두지 않는다: AI가 못 만들었으면 '만들지 못함' + 오늘 일정 줄을 그대로 보여 준다.
+    function renderBriefing(data, unreachable = false) {
+      const text = document.getElementById('briefingText');
+      const meta = document.getElementById('briefingMeta');
+      text.className = '';
+      meta.className = 'briefing-meta';
+      text.textContent = '';
+      meta.textContent = '';
+      text.title = '';
+      // 자정을 넘긴 뒤 어제 응답이 남아 있으면 쓰지 않는다(날짜는 KST로 비교).
+      if (unreachable || !data || data.day !== kstDateKey(new Date())) {
+        text.className = 'is-failed';
+        text.append(el('strong', '', '브리핑을 불러오지 못함'), "아래 '오늘 일정' 카드를 확인해 주세요.");
+        return;
+      }
+      const eventsText = (data.events || []).join(' · ');
+      if (data.status === 'ok') {
+        text.className = 'is-live';
+        text.textContent = data.text;
+        text.title = data.text;
+        meta.textContent = `${timeText(data.generated_at)} 생성`;
+        if (data.outdated) {
+          meta.textContent += ' · 이후 일정 변경 있음';
+          meta.classList.add('is-warn');
+        }
+      } else if (data.status === 'no_events') {
+        text.className = 'is-live';
+        text.textContent = data.text || '오늘 일정 없음';
+      } else if (data.status === 'failed' || data.status === 'disabled') {
+        text.className = 'is-failed';
+        text.append(el('strong', '', data.reason || '브리핑을 만들지 못함'), eventsText);
+        text.title = eventsText;
+      } else {
+        text.textContent = eventsText ? `${data.reason} · ${eventsText}` : data.reason;
+      }
+    }
+
+    async function loadBriefing() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/briefing', { cache: 'no-store' });
+        if (!response.ok) throw new Error('briefing unavailable');
+        renderBriefing(await response.json());
+      } catch (_error) {
+        renderBriefing(null, true);
+      }
     }
 
     async function loadGoogle() {
@@ -1075,12 +1136,16 @@
     } else {
       loadDashboard();
       loadGoogle();
+      loadBriefing();
       loadTodos();
+      document.getElementById('briefingOpen').addEventListener('click', (event) =>
+        openDetail('calendar', event.currentTarget));
       if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
         openDetail('calendar', document.getElementById('calendarCard'));
       }
       window.setInterval(loadDashboard, 60000);
       window.setInterval(loadGoogle, 60000);
+      window.setInterval(loadBriefing, 60000);
       window.setInterval(loadTodos, 60000);
       // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
       window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
