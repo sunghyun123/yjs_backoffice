@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경영 대시보드 — 한 화면 목업 v3</title>
+<style>
+  /* 디자인 검토용 정적 목업. 서버와 연결되지 않으며 모든 이름·숫자는 가상 데이터다. 색은 v2와 같은 변수를 쓴다. */
+  :root {
+    --page: #f3f6fa; --surface: #ffffff; --surface-subtle: #f7f9fc;
+    --text: #172033; --text-soft: #5c667a; --text-faint: #7d879a;
+    --line: #e3e8f0; --line-strong: #d2d9e5;
+    --navy: #173f70; --blue: #2563a9; --blue-soft: #eaf2fc;
+    --green: #22835a; --green-soft: #e8f6ef;
+    --amber: #9a6700; --amber-soft: #fff5d8;
+    --red: #b4233b; --red-soft: #fff0f2;
+    --purple: #7253a6; --purple-soft: #f3eefb;
+    --cyan: #167f91; --cyan-soft: #e6f5f7;
+    --shadow: 0 10px 30px rgba(24, 45, 77, 0.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #10151d; --surface: #171e28; --surface-subtle: #1c2531;
+      --text: #f3f6fb; --text-soft: #b7c0ce; --text-faint: #8f9aad;
+      --line: #293442; --line-strong: #3a4656;
+      --navy: #b7d7ff; --blue: #7cb6fb; --blue-soft: #1c3450;
+      --green: #70d5a7; --green-soft: #18372c;
+      --amber: #f2ca6b; --amber-soft: #3b3118;
+      --red: #ff8da0; --red-soft: #45222a;
+      --purple: #c0a8eb; --purple-soft: #332946;
+      --cyan: #72cbd7; --cyan-soft: #19363c;
+      --shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  .mock-notice {
+    padding: 8px 20px; background: var(--amber-soft); color: var(--amber);
+    text-align: center; font-size: 13px; font-weight: 650;
+  }
+
+  /* 한 화면(1600×900 기준)에 다 들어가게 높이를 화면에 맞춘다. 상세는 카드 클릭 → 오른쪽 서랍. */
+  .dashboard {
+    width: min(1560px, calc(100% - 32px)); margin: 0 auto; padding: 18px 0 20px;
+    display: grid; gap: 14px;
+  }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .topbar h1 { margin: 0; color: var(--navy); font-size: 26px; letter-spacing: -0.03em; }
+  .topbar .date { margin: 2px 0 0; color: var(--text-soft); font-size: 14px; }
+  .sync { display: flex; gap: 16px; color: var(--text-faint); font-size: 13px; }
+  .sync strong { color: var(--text-soft); font-weight: 650; }
+
+  /* ① AI 오늘 브리핑: 맨 위 한 줄 */
+  .briefing {
+    display: flex; align-items: center; gap: 14px; padding: 14px 18px;
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--purple);
+    border-radius: 12px; box-shadow: var(--shadow); cursor: pointer; text-align: left; width: 100%;
+  }
+  .briefing:hover { border-color: var(--purple); }
+  .ai-badge {
+    flex: none; padding: 3px 9px; border-radius: 999px; background: var(--purple-soft);
+    color: var(--purple); font-size: 12px; font-weight: 750;
+  }
+  .briefing p { margin: 0; font-size: 17px; font-weight: 600; }
+  .briefing .more { margin-left: auto; flex: none; color: var(--text-faint); font-size: 13px; }
+
+  /* ② 요약 카드 격자: 위 3칸, 아래 3칸 */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card {
+    display: flex; flex-direction: column; gap: 10px; min-height: 300px; padding: 16px 18px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); cursor: pointer; text-align: left;
+  }
+  .card:hover, .card:focus-visible { border-color: var(--blue); outline: none; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card-head h2 { margin: 0; font-size: 16px; }
+  .card-head .meta { color: var(--text-faint); font-size: 12px; }
+  .big { display: flex; align-items: baseline; gap: 8px; }
+  .big strong { font-size: 34px; line-height: 1; color: var(--navy); letter-spacing: -0.03em; }
+  .big span { color: var(--text-soft); font-size: 14px; }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .list li { display: flex; gap: 10px; font-size: 14px; min-width: 0; }
+  .list .k { flex: none; width: 64px; color: var(--text-faint); }
+  .list .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot { margin-top: auto; color: var(--blue); font-size: 13px; font-weight: 650; }
+  .tag {
+    display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700;
+  }
+  .tag.daou { background: var(--blue-soft); color: var(--blue); }
+  .tag.naver { background: var(--green-soft); color: var(--green); }
+  .tag.gmail { background: var(--red-soft); color: var(--red); }
+  .tag.warn { background: var(--amber-soft); color: var(--amber); }
+  .tag.todo { background: var(--line); color: var(--text-soft); }
+
+  /* 출퇴근 막대 */
+  .bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--line); }
+  .bar i { display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--text-soft); }
+  .legend b { color: var(--text); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+
+  /* 상세 서랍 */
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(10, 20, 35, 0.35); }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto;
+    padding: 22px 24px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .drawer h2 { margin: 0 0 4px; font-size: 20px; }
+  .drawer .sub { margin: 0 0 16px; color: var(--text-soft); font-size: 13px; }
+  .drawer .close {
+    position: absolute; top: 16px; right: 18px; padding: 4px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface-subtle); cursor: pointer;
+  }
+  .rows { margin: 0; padding: 0; list-style: none; }
+  .rows li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .rows .t { color: var(--text-faint); font-size: 12px; }
+  .note {
+    margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--amber-soft);
+    color: var(--amber); font-size: 13px;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="mock-notice">디자인 검토용 목업 v3 · 한 화면 요약 + 클릭하면 상세 · 이름과 숫자는 모두 가상입니다</div>
+
+<main class="dashboard">
+  <header class="topbar">
+    <div>
+      <h1>경영 대시보드</h1>
+      <p class="date tabular">2026년 12월 8일 (화) · KST</p>
+    </div>
+    <div class="sync tabular">
+      <span>메일 <strong>11:30</strong></span>
+      <span>씽크와이즈 <strong>11:34</strong></span>
+      <span>근태 <strong>11:00</strong></span>
+    </div>
+  </header>
+
+  <!-- 요구 3: AI가 쓰는 오늘 일정 한 줄 -->
+  <button type="button" class="briefing" data-detail="briefing">
+    <span class="ai-badge">AI 브리핑</span>
+    <p>오늘 일정 3건 — 10시 한전 남부본부 협의가 가장 중요하고, 오후 2시 현장 점검 뒤 5시 내부 회의가 이어집니다.</p>
+    <span class="more">일정 보기 ›</span>
+  </button>
+
+  <section class="grid" aria-label="요약 카드">
+    <!-- 요구 3: 오늘 일정 -->
+    <button type="button" class="card" data-detail="calendar">
+      <div class="card-head"><h2>오늘 일정</h2><span class="meta">Google 캘린더</span></div>
+      <div class="big"><strong class="tabular">3</strong><span>건 · 다음 일정 10:00</span></div>
+      <ul class="list">
+        <li><span class="k tabular">10:00</span><span class="v">한전 남부본부 공사 협의</span></li>
+        <li><span class="k tabular">14:00</span><span class="v">○○ 현장 안전 점검</span></li>
+        <li><span class="k tabular">17:00</span><span class="v">주간 내부 회의</span></li>
+      </ul>
+      <span class="card-foot">전체 일정 ›</span>
+    </button>
+
+    <!-- 요구 2·4: 메일 4계정, 사내 제외 -->
+    <button type="button" class="card" data-detail="mail">
+      <div class="card-head"><h2>안 읽은 메일</h2><span class="meta">사내(@yec95.com) 제외</span></div>
+      <div class="big"><strong class="tabular">9</strong><span>통 · 다우 4 · 네이버 2 · Gmail 3</span></div>
+      <ul class="list">
+        <li><span class="k"><span class="tag daou">다우</span></span><span class="v">[견적] 12월 자재 단가 회신 — ○○전기</span></li>
+        <li><span class="k"><span class="tag naver">네이버</span></span><span class="v">세금계산서 발행 안내</span></li>
+        <li><span class="k"><span class="tag gmail">Gmail</span></span><span class="v">Re: 내년 협력 일정 문의</span></li>
+        <li><span class="k"><span class="tag daou">다우</span></span><span class="v">한전 공문 — 공사 착수 승인</span></li>
+      </ul>
+      <span class="card-foot">메일 9통 모두 보기 ›</span>
+    </button>
+
+    <!-- 요구 6: 출퇴근 -->
+    <button type="button" class="card" data-detail="attendance">
+      <div class="card-head"><h2>오늘 출근</h2><span class="tag warn">데이터 출처 조사 전</span></div>
+      <div class="big"><strong class="tabular">12</strong><span>/ 15명 출근</span></div>
+      <div class="bar" aria-hidden="true">
+        <i style="width:73%;background:var(--green)"></i>
+        <i style="width:7%;background:var(--amber)"></i>
+        <i style="width:7%;background:var(--cyan)"></i>
+        <i style="width:13%;background:var(--red)"></i>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--green)"></i>정상 <b>11</b></span>
+        <span><i class="dot" style="background:var(--amber)"></i>지각 <b>1</b></span>
+        <span><i class="dot" style="background:var(--cyan)"></i>외근·휴가 <b>1</b></span>
+        <span><i class="dot" style="background:var(--red)"></i>미기록 <b>2</b></span>
+      </div>
+      <ul class="list">
+        <li><span class="k">지각</span><span class="v">이OO 09:12</span></li>
+        <li><span class="k">미기록</span><span class="v">박OO, 최OO</span></li>
+      </ul>
+      <span class="card-foot">직원별 출퇴근 ›</span>
+    </button>
+
+    <!-- 요구 5: 직원별 오늘 한 일 -->
+    <button type="button" class="card" data-detail="work" style="grid-column: span 2">
+      <div class="card-head"><h2>직원별 오늘 한 일</h2><span class="tag warn">작업자 식별 조사 전</span></div>
+      <ul class="list">
+        <li><span class="k">김OO</span><span class="v">○○ 현장 공정표 3단계 갱신, 자재 발주 가지 2건 추가</span></li>
+        <li><span class="k">이OO</span><span class="v">한전 협의 자료 정리, 견적 비교표 작성</span></li>
+        <li><span class="k">박OO</span><span class="v">12월 정산 맵에 기성 내역 입력</span></li>
+        <li><span class="k">최OO</span><span class="v">안전 점검 체크리스트 수정</span></li>
+        <li><span class="k">정OO</span><span class="v">오늘 기록 없음</span></li>
+      </ul>
+      <span class="card-foot">전 직원 15명 보기 ›</span>
+    </button>
+
+    <!-- 기존 v2: 씽크와이즈 프로젝트 현황 -->
+    <button type="button" class="card" data-detail="projects">
+      <div class="card-head"><h2>프로젝트 현황</h2><span class="meta">씽크와이즈</span></div>
+      <div class="big"><strong class="tabular">2</strong><span>건 먼저 확인 · 전체 18건</span></div>
+      <ul class="list">
+        <li><span class="k"><span class="tag warn">정체</span></span><span class="v">○○ 배전 공사 — 9일째 변경 없음</span></li>
+        <li><span class="k"><span class="tag warn">지연</span></span><span class="v">△△ 지중화 — 마감 3일 남음</span></li>
+        <li><span class="k">진행</span><span class="v tabular">12건 · 완료 4건</span></li>
+      </ul>
+      <span class="card-foot">전체 프로젝트 ›</span>
+    </button>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <button type="button" class="close" id="drawerClose">닫기</button>
+  <h2 id="drawerTitle"></h2>
+  <p class="sub" id="drawerSub"></p>
+  <ul class="rows" id="drawerRows"></ul>
+  <p class="note" id="drawerNote" hidden></p>
+</aside>
+
+<script>
+  // 카드마다 상세 내용. 목업이라 고정 데이터이며, 화면 출력은 textContent로만 한다.
+  const DETAILS = {
+    briefing: {
+      title: 'AI 오늘 브리핑', sub: 'Google 캘린더 오늘(KST) 일정을 AI가 한 줄로 요약',
+      rows: [['10:00–11:30', '한전 남부본부 공사 협의 · 장소: 본부 3층'], ['14:00–15:00', '○○ 현장 안전 점검'], ['17:00–18:00', '주간 내부 회의']],
+      note: '일정 제목·장소가 요약을 위해 AI(Anthropic)로 전송됩니다. 하루 1~2회 생성.'
+    },
+    calendar: {
+      title: '오늘 일정', sub: 'Google 캘린더 · 2026-12-08 00:00~24:00 KST',
+      rows: [['10:00–11:30', '한전 남부본부 공사 협의'], ['14:00–15:00', '○○ 현장 안전 점검'], ['17:00–18:00', '주간 내부 회의'], ['내일 09:00', '(참고) 자재 업체 미팅']]
+    },
+    mail: {
+      title: '안 읽은 메일 9통', sub: '다우·네이버·Gmail 2계정 통합 · 사내(@yec95.com) 제외 · 최신순',
+      rows: [['다우 · 11:12', '[견적] 12월 자재 단가 회신 — ○○전기'], ['네이버 · 10:40', '세금계산서 발행 안내'], ['Gmail · 09:58', 'Re: 내년 협력 일정 문의'], ['다우 · 09:20', '한전 공문 — 공사 착수 승인'], ['Gmail · 08:47', '세미나 초대'], ['다우 · 어제 18:02', '입찰 공고 변경 안내'], ['Gmail · 어제 16:30', '구독 갱신 안내'], ['네이버 · 어제 14:11', '택배 도착 알림'], ['다우 · 어제 11:05', '협력사 등록 서류 요청']]
+    },
+    attendance: {
+      title: '오늘 출퇴근', sub: '15명 · 11:00 기준',
+      rows: [['정상', '김OO 08:41 · 박OO 08:50 · 정OO 08:52 외 8명'], ['지각', '이OO 09:12'], ['외근', '한OO (○○ 현장)'], ['미기록', '박OO, 최OO — 기록 누락인지 결근인지 확인 필요']],
+      note: '데이터를 어디서 가져올지 아직 정하지 않았습니다(다우 근태 API 유무 조사 전). 근태는 개인정보라 볼 수 있는 사람을 정해야 합니다.'
+    },
+    work: {
+      title: '직원별 오늘 한 일', sub: '씽크와이즈 웹버전 오늘 변경을 사람별로 AI가 한 줄 요약',
+      rows: [['김OO', '○○ 현장 공정표 3단계 갱신, 자재 발주 가지 2건 추가 (변경 14건)'], ['이OO', '한전 협의 자료 정리, 견적 비교표 작성 (변경 9건)'], ['박OO', '12월 정산 맵에 기성 내역 입력 (변경 21건)'], ['최OO', '안전 점검 체크리스트 수정 (변경 3건)'], ['정OO', '오늘 기록 없음']],
+      note: '웹버전 DB에 작업자가 사람별로 남는지 아직 확인하지 않았습니다. 직원 업무 내용이 AI로 전송됩니다.'
+    },
+    projects: {
+      title: '프로젝트 현황', sub: '씽크와이즈 · 전체 18건',
+      rows: [['정체', '○○ 배전 공사 — 9일째 변경 없음'], ['지연', '△△ 지중화 — 마감 3일 남음'], ['진행', '12건'], ['완료', '4건']]
+    }
+  };
+
+  const drawer = document.getElementById('drawer');
+  const backdrop = document.getElementById('backdrop');
+  let lastTrigger = null;
+
+  function openDetail(key, trigger) {
+    const d = DETAILS[key];
+    document.getElementById('drawerTitle').textContent = d.title;
+    document.getElementById('drawerSub').textContent = d.sub;
+    const rows = document.getElementById('drawerRows');
+    rows.replaceChildren(...d.rows.map(([t, v]) => {
+      const li = document.createElement('li');
+      const ts = document.createElement('div'); ts.className = 't'; ts.textContent = t;
+      const vs = document.createElement('div'); vs.textContent = v;
+      li.append(ts, vs);
+      return li;
+    }));
+    const note = document.getElementById('drawerNote');
+    note.textContent = d.note || '';
+    note.hidden = !d.note;
+    lastTrigger = trigger;
+    drawer.hidden = false; backdrop.hidden = false;
+    document.getElementById('drawerClose').focus();
+  }
+
+  function closeDetail() {
+    drawer.hidden = true; backdrop.hidden = true;
+    if (lastTrigger) lastTrigger.focus();
+  }
+
+  document.querySelectorAll('[data-detail]').forEach((el) => {
+    el.addEventListener('click', () => openDetail(el.dataset.detail, el));
+  });
+  document.getElementById('drawerClose').addEventListener('click', closeDetail);
+  backdrop.addEventListener('click', closeDetail);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drawer.hidden) closeDetail(); });
+</script>
+</body>
+</html>
