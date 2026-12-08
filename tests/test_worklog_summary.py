@@ -247,6 +247,20 @@ def test_export_roster_prefix_and_trace(tmp_path: Path) -> None:
     assert excluded == {"maps": 1, "rows": 1}
 
 
+def test_export_parse_keeps_control_chars_inside_values() -> None:
+    module = load_export()
+    # 제목 안의 \r·\x1c·\u2028은 행 구분이 아니다(--batch는 그대로 내보낸다). 행 구분은 \n뿐.
+    out = "a\tb\r제목\x1c중간\u2028끝\nc\td\n".encode("utf-8")
+    rows = module.parse_batch(out, 2)
+    assert len(rows) == 2 and rows[0][1].endswith("끝")
+
+
+def test_export_parse_fails_on_wrong_column_count() -> None:
+    module = load_export()
+    with pytest.raises(RuntimeError):
+        module.parse_batch("a\tb\nc\n".encode("utf-8"), 2)
+
+
 def test_export_empty_roster_fails(tmp_path: Path) -> None:
     module = load_export()
     roster_file = tmp_path / "roster.txt"

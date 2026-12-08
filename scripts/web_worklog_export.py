@@ -34,21 +34,33 @@ TITLE_MAX = 120  # 요약 재료로 충분한 길이. 긴 붙여넣기 글이 �
 MAX_ROWS = 200_000  # 하루 평소 6천~1만 행. 이보다 많으면 무언가 이상하니 잘린 결과 대신 실패로 알린다.
 
 
-def run_sql(sql: str) -> list[list[str]]:
+def run_sql(sql: str, columns: int) -> list[list[str]]:
     # --batch: 탭 구분·첫 줄 머리글. --skip-column-names로 머리글 제거. 값 안의 탭·줄바꿈은 \t \n으로 바뀐다.
     completed = subprocess.run(
         ["mariadb", "thinkwise", "--batch", "--skip-column-names"],
-        input=sql,
+        input=sql.encode("utf-8"),
         capture_output=True,
-        text=True,
-        encoding="utf-8",
         timeout=60,
         check=False,
     )
     if completed.returncode != 0:
         raise RuntimeError(f"mariadb 실패 (코드 {completed.returncode})")
-    lines = completed.stdout.splitlines()
-    return [line.split("\t") for line in lines if line]
+    return parse_batch(completed.stdout, columns)
+
+
+def parse_batch(stdout: bytes, columns: int) -> list[list[str]]:
+    """mariadb --batch 출력을 행으로 나눈다.
+
+    행 구분은 '\n' 하나뿐이다. --batch는 \n·\t·\\·\0만 바꿔 쓰고 \r 같은 다른 제어 문자는 값 안에 그대로 둔다.
+    그래서 text=True(\r을 읽는 순간 \n으로 바꿈)나 splitlines()(\r·\x1c·\u2028 등에서도 자름)를 쓰면
+    가지 제목에 그런 글자가 든 행이 두 조각이 된다(2026-12-08 .15 시험 실행에서 실제로 남).
+    칸 수가 다른 행이 하나라도 있으면 조용히 버리지 않고 실패로 알린다(버리면 그 사람 건수가 모자라진다).
+    """
+    rows = [line.split("\t") for line in stdout.decode("utf-8", errors="replace").split("\n") if line]
+    bad = sum(1 for row in rows if len(row) != columns)
+    if bad:
+        raise RuntimeError(f"칸 수가 {columns}개가 아닌 행 {bad}개")
+    return rows
 
 
 def unescape(value: str) -> str:
@@ -145,19 +157,19 @@ SELECT DATE_FORMAT(h.his_reg_dttm, '%Y-%m-%dT%H:%i:%s.%f'), IFNULL(h.editor, '')
  WHERE h.his_reg_dttm >= '{start}' AND h.his_reg_dttm < '{end}'
  LIMIT {MAX_ROWS + 1};
 """
-    raw = run_sql(rows_sql)
+    raw = run_sql(rows_sql, 8)
     if len(raw) > MAX_ROWS:
         raise RuntimeError(f"오늘 행이 {MAX_ROWS}행을 넘었습니다")
     fnos = sorted({int(r[2]) for r in raw})
     # 회원은 번호·이름 두 칼럼만 읽는다(비밀번호·전화 칼럼 금지).
     members = {
         int(no): unescape(name)
-        for no, name in run_sql("SELECT mb_no, mb_name FROM tb_member ORDER BY mb_no;")
+        for no, name in run_sql("SELECT mb_no, mb_name FROM tb_member ORDER BY mb_no;", 2)
     }
     maps: dict[str, str] = {}
     if fnos:
         id_list = ",".join(str(f) for f in fnos)
-        for fno, filename in run_sql(f"SELECT Fno, filename FROM TB_MapFiles WHERE Fno IN ({id_list});"):
+        for fno, filename in run_sql(f"SELECT Fno, filename FROM TB_MapFiles WHERE Fno IN ({id_list});", 2):
             name = unescape(filename)
             maps[fno] = name[:-5] if name.lower().endswith(".twdx") else name
     rows, excluded = filter_to_roster(raw, members, maps, roster)
