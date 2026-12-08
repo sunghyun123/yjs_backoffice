@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경영 대시보드</title>
+<style>
+  /* 승인 목업 v3(경영대시보드_예시화면_v3.html) 배치에 실데이터를 연결한 서비스 화면.
+     v2의 Google 탭은 '오늘 일정' 서랍으로, 씽크와이즈 탭은 '프로젝트 현황' 서랍으로 옮겼다. */
+  :root {
+    --page: #f3f6fa; --surface: #ffffff; --surface-subtle: #f7f9fc;
+    --text: #172033; --text-soft: #5c667a; --text-faint: #7d879a;
+    --line: #e3e8f0; --line-strong: #d2d9e5;
+    --navy: #173f70; --blue: #2563a9; --blue-soft: #eaf2fc;
+    --green: #22835a; --green-soft: #e8f6ef;
+    --amber: #9a6700; --amber-soft: #fff5d8;
+    --red: #b4233b; --red-soft: #fff0f2;
+    --orange: #b44b23; --orange-soft: #fff0e9;
+    --purple: #7253a6; --purple-soft: #f3eefb;
+    --cyan: #167f91; --cyan-soft: #e6f5f7;
+    --shadow: 0 10px 30px rgba(24, 45, 77, 0.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #10151d; --surface: #171e28; --surface-subtle: #1c2531;
+      --text: #f3f6fb; --text-soft: #b7c0ce; --text-faint: #8f9aad;
+      --line: #293442; --line-strong: #3a4656;
+      --navy: #b7d7ff; --blue: #7cb6fb; --blue-soft: #1c3450;
+      --green: #70d5a7; --green-soft: #18372c;
+      --amber: #f2ca6b; --amber-soft: #3b3118;
+      --red: #ff8da0; --red-soft: #45222a;
+      --orange: #ffac86; --orange-soft: #46291f;
+      --purple: #c0a8eb; --purple-soft: #332946;
+      --cyan: #72cbd7; --cyan-soft: #19363c;
+      --shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: var(--blue); }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  [hidden] { display: none !important; }
+
+  .data-notice {
+    padding: 8px 20px; background: var(--surface-subtle); color: var(--text-soft);
+    text-align: center; font-size: 13px; font-weight: 650;
+  }
+  .data-notice.is-live { background: var(--green-soft); color: var(--green); }
+  .data-notice.is-demo { background: var(--amber-soft); color: var(--amber); }
+  .data-notice.is-stale { background: var(--red-soft); color: var(--red); }
+
+  .dashboard {
+    width: min(1560px, calc(100% - 32px)); margin: 0 auto; padding: 18px 0 20px;
+    display: grid; gap: 14px;
+  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .topbar h1 { margin: 0; color: var(--navy); font-size: 26px; letter-spacing: -0.03em; }
+  .topbar .date { margin: 2px 0 0; color: var(--text-soft); font-size: 14px; }
+  .sync { display: flex; gap: 16px; color: var(--text-faint); font-size: 13px; }
+  .sync strong { color: var(--text-soft); font-weight: 650; }
+  .sync strong.is-failed { color: var(--red); }
+
+  /* AI 브리핑 줄: 세션 3 전까지 자리만 */
+  .briefing {
+    display: flex; align-items: center; gap: 14px; padding: 14px 18px;
+    background: var(--surface); border: 1px dashed var(--line-strong); border-left: 4px solid var(--purple);
+    border-radius: 12px;
+  }
+  .ai-badge {
+    flex: none; padding: 3px 9px; border-radius: 999px; background: var(--purple-soft);
+    color: var(--purple); font-size: 12px; font-weight: 750;
+  }
+  .briefing p { margin: 0; font-size: 15px; color: var(--text-faint); }
+
+  /* 카드 줄 높이 = (화면 높이 − 카드 위쪽 약 200px − 아래 여백·줄 간격 약 35px) ÷ 2, 최소 250px.
+     1600×900 모니터에서 브라우저를 최대화하면 보이는 높이가 약 770px라 고정 높이면 넘친다(CHG-0057). */
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+    grid-auto-rows: max(250px, calc((100vh - 235px) / 2));
+  }
+  .card {
+    display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; min-height: 0; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); text-align: left;
+  }
+  button.card { cursor: pointer; }
+  button.card:hover, button.card:focus-visible { border-color: var(--blue); outline: none; }
+  .card.is-placeholder { border-style: dashed; box-shadow: none; background: var(--surface-subtle); }
+  .card.span-2 { grid-column: span 2; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card-head h2 { margin: 0; font-size: 16px; }
+  .card-head .meta { color: var(--text-faint); font-size: 12px; }
+  .big { display: flex; align-items: baseline; gap: 8px; min-height: 34px; }
+  .big strong { font-size: 34px; line-height: 1; color: var(--navy); letter-spacing: -0.03em; }
+  .big span { color: var(--text-soft); font-size: 14px; }
+  /* 실패는 숫자 자리에 글로 쓴다: 0으로 채우면 '정말 없음'과 구분되지 않는다. */
+  .big.is-failed strong, .big.is-waiting strong { font-size: 20px; letter-spacing: 0; }
+  .big.is-failed strong { color: var(--red); }
+  .big.is-waiting strong { color: var(--text-faint); }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; min-height: 0; overflow: hidden; }
+  .list li { display: flex; gap: 10px; font-size: 14px; min-width: 0; }
+  .list li.is-past { color: var(--text-faint); }
+  .list li.list-note { color: var(--text-faint); font-size: 13px; }
+  .list.is-stale li { opacity: 0.6; }
+  .list .k { flex: none; width: 64px; color: var(--text-faint); }
+  .list .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot { margin-top: auto; color: var(--blue); font-size: 13px; font-weight: 650; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  .tag.daou { background: var(--blue-soft); color: var(--blue); }
+  .tag.naver { background: var(--green-soft); color: var(--green); }
+  .tag.gmail { background: var(--red-soft); color: var(--red); }
+  .tag.warn { background: var(--amber-soft); color: var(--amber); }
+  .tag.todo { background: var(--line); color: var(--text-soft); }
+  .placeholder-copy { margin: 0; color: var(--text-faint); font-size: 14px; }
+
+  /* 상세 서랍 */
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(10, 20, 35, 0.35); }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto;
+    padding: 22px 24px 32px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .drawer.is-wide { width: min(900px, 100%); }
+  .drawer h2 { margin: 0 0 4px; padding-right: 70px; font-size: 20px; }
+  .drawer h3 { margin: 22px 0 6px; font-size: 15px; color: var(--navy); }
+  .drawer .sub { margin: 0 0 12px; color: var(--text-soft); font-size: 13px; }
+  .drawer .sub.is-failed { color: var(--red); font-weight: 650; }
+  .drawer .close {
+    position: absolute; top: 16px; right: 18px; padding: 4px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface-subtle); cursor: pointer;
+  }
+  .rows { margin: 0; padding: 0; list-style: none; }
+  .rows li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .rows li.is-past { color: var(--text-faint); }
+  .rows li.empty { color: var(--text-faint); }
+  .rows .t { color: var(--text-faint); font-size: 12px; }
+  .rows a { color: var(--text); text-decoration: none; }
+  .rows a:hover { text-decoration: underline; }
+  .rows.is-stale li { opacity: 0.6; }
+  .status-line { margin: 8px 0 0; color: var(--text-soft); font-size: 13px; }
+  .status-line.is-error { color: var(--red); }
+
+  .todo-add { display: flex; gap: 8px; margin: 4px 0 6px; }
+  .todo-add input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+  .todo-add button, .plain-button {
+    padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-subtle); cursor: pointer; font-weight: 650;
+  }
+  .todo-add button:disabled { cursor: wait; opacity: 0.65; }
+  .todo-item { display: flex; align-items: center; gap: 10px; }
+  .todo-item input { width: 18px; height: 18px; flex: none; accent-color: var(--blue); cursor: pointer; }
+  .todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .todo-delete { border: 0; background: none; color: var(--text-faint); cursor: pointer; }
+  .todo-delete:hover { color: var(--red); }
+
+  .kpi-line { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
+  .project-alert { display: flex; align-items: center; gap: 12px; }
+  .project-alert .main { flex: 1; min-width: 0; }
+  .item-meta { color: var(--text-faint); font-size: 12px; }
+  .status-select { padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); font-size: 13px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .filter { padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); cursor: pointer; font-size: 13px; }
+  .filter[aria-pressed="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
+  .search { width: 100%; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); margin-bottom: 8px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--text-faint); background: var(--surface-subtle); font-size: 12px; font-weight: 750; }
+  .empty-message { padding: 14px 0; color: var(--text-faint); font-size: 13px; text-align: center; }
+  .state { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 750; }
+  .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .state-active { color: var(--green); background: var(--green-soft); }
+  .state-slow { color: var(--amber); background: var(--amber-soft); }
+  .state-idle { color: var(--orange); background: var(--orange-soft); }
+  .state-dormant { color: var(--text-soft); background: var(--surface-subtle); }
+  .state-running { color: var(--cyan); background: var(--cyan-soft); }
+  .state-done { color: var(--blue); background: var(--blue-soft); }
+  .state-hold { color: var(--purple); background: var(--purple-soft); }
+  .action-label { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  .action-add { background: var(--green-soft); color: var(--green); }
+  .action-edit { background: var(--blue-soft); color: var(--blue); }
+  .action-link { background: var(--orange-soft); color: var(--orange); }
+  .action-move { background: var(--surface-subtle); color: var(--text-soft); }
+  .people { display: flex; flex-wrap: wrap; gap: 6px; }
+  .person { padding: 3px 9px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--line); font-size: 13px; }
+  .criteria { margin-top: 18px; color: var(--text-soft); font-size: 13px; }
+
+  .settings-dialog { width: min(460px, calc(100% - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); }
+  .settings-dialog::backdrop { background: rgba(15, 23, 42, 0.48); }
+  .settings-form { padding: 24px; }
+  .settings-form h2 { margin: 0; color: var(--navy); font-size: 20px; }
+  .settings-form > p { margin: 7px 0 20px; color: var(--text-soft); font-size: 13px; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .settings-field { display: grid; gap: 6px; color: var(--text-soft); font-size: 13px; font-weight: 700; }
+  .settings-field input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+  .settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .settings-actions button { padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 750; }
+  .settings-cancel { color: var(--text-soft); background: var(--surface); border: 1px solid var(--line); }
+  .settings-save { color: #fff; background: var(--blue); border: 1px solid var(--blue); }
+
+  @media (max-width: 1000px) {
+    .grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
+    .card.span-2 { grid-column: auto; }
+    .topbar { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<div class="data-notice" id="dataNotice" role="status" aria-live="polite">최신 데이터를 불러오는 중입니다.</div>
+
+<main class="dashboard" aria-busy="true">
+  <header class="topbar">
+    <div>
+      <h1>경영 대시보드</h1>
+      <p class="date tabular" id="todayLabel">—</p>
+    </div>
+    <div class="sync tabular">
+      <span>메일 <strong id="mailUpdated">—</strong></span>
+      <span>씽크와이즈 <strong id="thinkwiseUpdated">—</strong></span>
+      <span>Google <strong id="googleUpdated">—</strong></span>
+    </div>
+  </header>
+
+  <!-- 요구 3: AI 오늘 브리핑 (세션 3에서 연결) -->
+  <div class="briefing" aria-label="AI 오늘 브리핑">
+    <span class="ai-badge">AI 브리핑</span>
+    <p>준비 중 — 오늘 일정을 한 줄로 요약하는 기능이 곧 들어옵니다. 지금은 아래 '오늘 일정' 카드를 확인해 주세요.</p>
+  </div>
+
+  <section class="grid" aria-label="요약 카드">
+    <!-- 오늘 일정: Google 캘린더, KST 오늘 00:00~24:00과 겹치는 일정 -->
+    <button type="button" class="card" data-detail="calendar" id="calendarCard">
+      <div class="card-head"><h2>오늘 일정</h2><span class="meta">Google 캘린더</span></div>
+      <div class="big" id="calendarBig"><strong class="tabular" id="calendarCount">…</strong><span id="calendarBigNote">불러오는 중</span></div>
+      <ul class="list" id="calendarCardList"></ul>
+      <span class="card-foot" id="calendarFoot">전체 일정 · Drive · 할 일 ›</span>
+    </button>
+
+    <!-- 안 읽은 메일: 사내 발신 제외 -->
+    <button type="button" class="card" data-detail="mail" id="mailCard">
+      <div class="card-head"><h2>안 읽은 메일</h2><span class="meta" id="mailCardMeta"></span></div>
+      <div class="big" id="mailBig"><strong class="tabular" id="mailTotal">…</strong><span id="mailBigNote">불러오는 중</span></div>
+      <ul class="list" id="mailCardList"></ul>
+      <span class="card-foot" id="mailFoot">메일 모두 보기 ›</span>
+    </button>
+
+    <!-- 요구 6: 출퇴근 (세션 5·7) -->
+    <div class="card is-placeholder" aria-label="오늘 출근 (준비 중)">
+      <div class="card-head"><h2>오늘 출근</h2><span class="tag todo">준비 중</span></div>
+      <p class="placeholder-copy">출퇴근 데이터를 어디서 가져올지 조사한 뒤 연결합니다.</p>
+    </div>
+
+    <!-- 요구 5: 직원별 오늘 한 일 (세션 5·6) -->
+    <div class="card is-placeholder span-2" aria-label="직원별 오늘 한 일 (준비 중)">
+      <div class="card-head"><h2>직원별 오늘 한 일</h2><span class="tag todo">준비 중</span></div>
+      <p class="placeholder-copy">씽크와이즈 웹버전에 작업자가 사람별로 남는지 확인한 뒤 연결합니다.</p>
+    </div>
+
+    <!-- 씽크와이즈 프로젝트 현황 -->
+    <button type="button" class="card" data-detail="projects" id="projectsCard">
+      <div class="card-head"><h2>프로젝트 현황</h2><span class="meta">씽크와이즈</span></div>
+      <div class="big" id="projectsBig"><strong class="tabular" id="projectsAttention">…</strong><span id="projectsBigNote">불러오는 중</span></div>
+      <ul class="list" id="projectsCardList"></ul>
+      <span class="card-foot">전체 프로젝트 ›</span>
+    </button>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <button type="button" class="close" id="drawerClose">닫기</button>
+
+  <!-- 오늘 일정 서랍 = v2 Google 탭 (일정·Drive·할 일) -->
+  <section data-section="calendar" hidden>
+    <h2 id="calendarTitle">오늘 일정</h2>
+    <p class="sub" id="calendarSub">Google 캘린더</p>
+    <ul class="rows" id="calendarTodayRows"></ul>
+    <h3>이번 주 남은 일정</h3>
+    <ul class="rows" id="calendarWeekRows"></ul>
+    <p class="status-line" id="googleStatus" role="status" aria-live="polite"></p>
+    <p class="status-line"><a id="googleConnectLink" href="/api/google/oauth/start" hidden>Google 계정 연결</a></p>
+
+    <h3 id="driveTitle">회사 공유 Drive 최근 수정 파일</h3>
+    <ul class="rows" id="driveList"></ul>
+
+    <h3>할 일 <span class="tabular" id="todoCount"></span></h3>
+    <form class="todo-add" id="todoForm">
+      <label class="sr-only" for="todoInput">새 할 일</label>
+      <input type="text" id="todoInput" placeholder="할 일을 입력하고 Enter" maxlength="120" autocomplete="off">
+      <button type="submit" id="todoAddButton">추가</button>
+    </form>
+    <ul class="rows" id="todoList"></ul>
+    <p class="status-line" id="todoStatus" role="status" aria-live="polite">완료하면 목록에서 자동으로 정리됩니다.</p>
+  </section>
+
+  <!-- 메일 서랍 -->
+  <section data-section="mail" hidden>
+    <h2 id="mailTitle">안 읽은 메일</h2>
+    <p class="sub" id="mailSub"></p>
+    <ul class="rows" id="mailRows"></ul>
+    <p class="status-line">제목을 누르면 해당 계정의 받은편지함을 엽니다. <a id="mailboxLink" hidden>받은편지함 열기 →</a></p>
+  </section>
+
+  <!-- 프로젝트 서랍 = v2 씽크와이즈 탭 -->
+  <section data-section="projects" hidden>
+    <h2>프로젝트 현황</h2>
+    <p class="sub" id="projectsSub">씽크와이즈</p>
+    <div class="kpi-line" id="projectStatusSummary"></div>
+
+    <h3>먼저 확인할 프로젝트 <span class="tabular" id="idleProjectCount"></span></h3>
+    <ul class="rows" id="idleProjectList"></ul>
+
+    <h3>전체 프로젝트</h3>
+    <div class="filters" aria-label="프로젝트 상태 필터">
+      <button type="button" class="filter" data-filter="current" aria-pressed="true">현재 보기</button>
+      <button type="button" class="filter" data-filter="all" aria-pressed="false">전체</button>
+      <button type="button" class="filter" data-filter="active" aria-pressed="false">활발</button>
+      <button type="button" class="filter" data-filter="slowing" aria-pressed="false">둔화</button>
+      <button type="button" class="filter" data-filter="idle" aria-pressed="false">정체</button>
+      <button type="button" class="filter" data-filter="dormant" aria-pressed="false">오래 멈춤</button>
+      <button type="button" class="filter" data-filter="running" aria-pressed="false">진행</button>
+      <button type="button" class="filter" data-filter="done" aria-pressed="false">완료</button>
+      <button type="button" class="filter" data-filter="hold" aria-pressed="false">보류</button>
+    </div>
+    <label><span class="sr-only">프로젝트 검색</span>
+      <input id="projectSearch" class="search" type="search" placeholder="프로젝트명 또는 개설자 검색"></label>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>프로젝트</th><th>현재 상태</th><th>개설자</th><th>최종 수정</th><th>상태 변경</th></tr></thead>
+        <tbody id="projectRows"></tbody>
+      </table>
+      <div id="emptyMessage" class="empty-message">조건에 맞는 프로젝트가 없습니다.</div>
+    </div>
+    <p class="status-line">오래 멈춤은 기본으로 접어두며, 검색하면 숨은 프로젝트도 함께 찾습니다. <a id="showAllProjects" href="#">전체 목록 펼치기 →</a></p>
+
+    <h3>씽크와이즈 오늘 변경</h3>
+    <p class="status-line" id="recentEditStatus"></p>
+    <ul class="rows" id="recentEditList"></ul>
+
+    <h3>씽크와이즈 최근 활동</h3>
+    <p class="status-line" id="onlineSummary"></p>
+    <div class="people" id="onlinePeople"></div>
+
+    <details class="criteria"><summary>분류 기준 보기</summary><p id="criteriaText"></p></details>
+    <p><button type="button" class="plain-button" id="settingsButton">분류 기준 설정</button></p>
+  </section>
+</aside>
+
+<dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+  <form class="settings-form" id="settingsForm">
+    <h2 id="settingsTitle">분류 기준 설정</h2>
+    <p>마지막 수정일로부터 지난 날짜로 자동 분류합니다.</p>
+    <div class="settings-grid">
+      <label class="settings-field">활발 기준(일 이내)<input id="activeDays" name="active_days" type="number" min="0" required></label>
+      <label class="settings-field">정체 시작(일)<input id="idleDays" name="idle_days" type="number" min="1" required></label>
+      <label class="settings-field">오래 멈춤 시작(일)<input id="dormantDays" name="dormant_days" type="number" min="2" required></label>
+      <label class="settings-field">최근 활동 판정(분)<input id="onlineMinutes" name="online_minutes" type="number" min="1" max="1440" required></label>
+    </div>
+    <div class="settings-actions">
+      <button type="button" class="settings-cancel" id="settingsCancel">취소</button>
+      <button type="submit" class="settings-save">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  (() => {
+    // 화면 출력은 모두 textContent로 한다(메일 제목·일정 제목은 밖에서 온 문자열).
+    const KST = 'Asia/Seoul';
+    const isFile = window.location.protocol === 'file:';
+    const googleCallbackResult = new URLSearchParams(window.location.search).get('google');
+    const filters = [...document.querySelectorAll('.filter')];
+    const search = document.getElementById('projectSearch');
+    const empty = document.getElementById('emptyMessage');
+    const drawer = document.getElementById('drawer');
+    const backdrop = document.getElementById('backdrop');
+    const settingsDialog = document.getElementById('settingsDialog');
+    let activeFilter = 'current';
+    let lastTrigger = null;
+    let todoItems = [];
+    const pendingTodoDeletes = new Set();
+    // API 연결 자체가 끊겼을 때도 '마지막 성공 시각'을 말할 수 있게 직전 응답을 들고 있는다.
+    let lastDashboard = null;
+    let lastHealth = null;
+    let lastGoogle = null;
+
+    const statusMeta = {
+      active:  { label: '활발', className: 'state-active' },
+      slowing: { label: '둔화', className: 'state-slow' },
+      idle:    { label: '정체', className: 'state-idle' },
+      dormant: { label: '오래 멈춤', className: 'state-dormant' },
+      running: { label: '진행', className: 'state-running' },
+      done:    { label: '완료', className: 'state-done' },
+      hold:    { label: '보류', className: 'state-hold' }
+    };
+    const statusOrder = ['active', 'slowing', 'idle', 'dormant', 'running', 'done', 'hold'];
+    const actionMeta = {
+      ADD: ['추가', 'action-add'], EDIT: ['수정', 'action-edit'],
+      DEL: ['삭제', 'action-link'], MOVE: ['이동', 'action-move'],
+      PASTE: ['붙여넣기', 'action-add'], LINK: ['연결', 'action-link']
+    };
+    const accountMeta = {
+      daou: ['다우', 'daou'], naver: ['네이버', 'naver'], gmail: ['Gmail', 'gmail'], gmail_work: ['Gmail', 'gmail']
+    };
+
+    // ── 공통 도우미 ──────────────────────────────────────────
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    }
+    function setText(id, value) {
+      const target = document.getElementById(id);
+      if (target) target.textContent = String(value);
+    }
+    function asDate(value) {
+      const date = value ? new Date(value) : null;
+      return date && !Number.isNaN(date.getTime()) ? date : null;
+    }
+    function timeText(value) {
+      const date = value instanceof Date ? value : asDate(value);
+      return date ? new Intl.DateTimeFormat('ko-KR', {
+        timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(date) : '—';
+    }
+    // 어떤 순간이 KST 달력으로 며칠인지. 브라우저·서버의 시간대 설정과 무관하게 KST를 명시한다.
+    function kstDateKey(date) {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(date);
+    }
+    function dateText(value) {
+      const date = value instanceof Date ? value : asDate(value);
+      return date ? kstDateKey(date).slice(5) : '—';
+    }
+    function dayLabel(key) {
+      const date = new Date(`${key}T12:00:00+09:00`);
+      const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, weekday: 'short' }).format(date);
+      return `${key.slice(5)} (${weekday})`;
+    }
+    function lastSuccessText(value) {
+      const date = asDate(value);
+      if (!date) return '아직 성공 기록 없음';
+      const prefix = kstDateKey(date) === kstDateKey(new Date()) ? '' : `${dateText(date)} `;
+      return `마지막 성공 ${prefix}${timeText(date)}`;
+    }
+    // 카드의 숫자 자리: 정상이면 숫자, 실패면 '불러오지 못함', 대기면 그 사유를 쓴다.
+    function setBig(prefix, state, value, note) {
+      const big = document.getElementById(`${prefix}Big`);
+      big.classList.toggle('is-failed', state === 'failed');
+      big.classList.toggle('is-waiting', state === 'waiting');
+      big.firstElementChild.textContent = String(value);
+      big.lastElementChild.textContent = String(note);
+    }
+    function fillList(id, items, { stale = false, limit = 4 } = {}) {
+      const list = document.getElementById(id);
+      list.classList.toggle('is-stale', stale);
+      list.replaceChildren(...items.slice(0, limit));
+      return Math.max(0, items.length - limit);
+    }
+    function cardRow(key, value, className = '') {
+      const row = el('li', className);
+      if (key instanceof Node) {
+        const k = el('span', 'k'); k.append(key); row.append(k);
+      } else {
+        row.append(el('span', 'k tabular', key));
+      }
+      row.append(el('span', 'v', value));
+      return row;
+    }
+    function noteRow(text) { return el('li', 'list-note', text); }
+    function drawerRow(top, main, className = '') {
+      const row = el('li', className);
+      if (top) row.append(el('div', 't', top));
+      if (main instanceof Node) row.append(main); else row.append(el('div', '', main));
+      return row;
+    }
+    function replaceRows(id, rows, emptyText) {
+      const list = document.getElementById(id);
+      list.replaceChildren(...rows);
+      if (!rows.length) list.append(el('li', 'empty', emptyText));
+    }
+    function safeHttpUrl(value) {
+      try {
+        const url = new URL(value, window.location.href);
+        return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    // ── 오늘 일정 (Google 캘린더) ─────────────────────────────
+    // 오늘 = KST 00:00~24:00. 이 구간과 겹치는 일정을 모두 오늘 일정으로 본다
+    // (여러 날 종일 일정, 어제 시작해 오늘 끝나는 일정 포함).
+    // 서버가 주는 dday는 수집 시점에 계산된 값이라 자정 직후·수집 실패 중에는 하루 어긋날 수 있어 쓰지 않는다.
+    function kstDayBounds(key) {
+      const start = new Date(`${key}T00:00:00+09:00`);
+      return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+    }
+    function eventOverlapsDay(event, key) {
+      if (event.all_day) {
+        const startDate = event.start_date || '';
+        const endDate = event.end_date || startDate;
+        // 종일 일정의 end_date는 '그 날 미포함'(Google 규칙)이다. YYYY-MM-DD는 문자열 비교가 곧 날짜 비교.
+        return startDate <= key && key < (endDate > startDate ? endDate : `${startDate}~`);
+      }
+      const starts = asDate(event.starts_at);
+      if (!starts) return false;
+      const ends = asDate(event.ends_at);
+      const { start, end } = kstDayBounds(key);
+      return starts < end && (ends ? ends > start : starts >= start);
+    }
+    function eventSortKey(event) {
+      if (event.all_day) return `0 ${event.start_date || ''}`;
+      return `1 ${asDate(event.starts_at)?.toISOString() || ''}`;
+    }
+    function todayEventTimes(event, key) {
+      if (event.all_day) return { card: '종일', drawer: '종일' };
+      const { start, end } = kstDayBounds(key);
+      const starts = asDate(event.starts_at);
+      const ends = asDate(event.ends_at);
+      const from = starts < start ? '전날부터' : timeText(starts);
+      const to = ends ? (ends > end ? `다음날 ${timeText(ends)}` : timeText(ends)) : '';
+      return { card: starts < start ? `~${to || '진행'}` : timeText(starts), drawer: to ? `${from} – ${to}` : from };
+    }
+    function isPast(event, now) {
+      if (event.all_day) return false;
+      const ends = asDate(event.ends_at) || asDate(event.starts_at);
+      return Boolean(ends && ends <= now);
+    }
+
+    function renderGoogle(data) {
+      const now = new Date();
+      const todayKey = kstDateKey(now);
+      const events = (data.events || []).slice().sort((a, b) => eventSortKey(a).localeCompare(eventSortKey(b)));
+      const fetchedAt = asDate(data.fetched_at);
+      const connect = document.getElementById('googleConnectLink');
+      connect.hidden = !data.configured || data.authorized;
+      setText('calendarTitle', `오늘 일정 · ${dayLabel(todayKey)}`);
+      setText('calendarSub', `Google 캘린더 · ${todayKey} 00:00~24:00 KST`);
+
+      if (!data.configured || !data.authorized) {
+        const reason = !data.configured ? '서버에 Google 설정 필요' : 'Google 계정 연결 필요';
+        setBig('calendar', 'waiting', '연결 필요', reason);
+        fillList('calendarCardList', [noteRow(!data.configured ? 'Google Cloud 설정값을 준비하면 연결할 수 있습니다.' : '눌러서 서랍의 "Google 계정 연결"로 한 번 연결해 주세요.')]);
+        setText('googleUpdated', '연결 필요');
+        replaceRows('calendarTodayRows', [], reason);
+        replaceRows('calendarWeekRows', [], reason);
+        replaceRows('driveList', [], reason);
+        setGoogleStatus('Calendar 일정과 Drive 파일 메타데이터만 읽습니다.');
+        return;
+      }
+
+      // 마지막 성공 자료가 '오늘'을 포함하는 주의 것인지 확인한다. 월요일 자정 직후나 갱신이 계속 실패하면
+      // 지난주 자료만 남아 있어, 그대로 거르면 '오늘 일정 0건'이라는 틀린 말이 된다.
+      const covers = Boolean(data.week_start && data.week_end && data.week_start <= todayKey && todayKey <= data.week_end);
+      const stale = Boolean(data.stale);
+      const todayEvents = covers ? events.filter((event) => eventOverlapsDay(event, todayKey)) : [];
+
+      if (stale) {
+        setBig('calendar', 'failed', '불러오지 못함', lastSuccessText(fetchedAt));
+      } else if (!covers) {
+        setBig('calendar', 'waiting', '갱신 대기', `오늘 자료 아직 없음 · ${lastSuccessText(fetchedAt)}`);
+      } else {
+        const next = todayEvents.find((event) => !event.all_day && asDate(event.starts_at) > now);
+        const ongoing = todayEvents.find((event) => !event.all_day && !isPast(event, now) && asDate(event.starts_at) <= now);
+        const note = !todayEvents.length ? '오늘 일정 없음'
+          : next ? `건 · 다음 일정 ${timeText(next.starts_at)}`
+          : ongoing ? '건 · 지금 진행 중' : '건 · 남은 일정 없음';
+        setBig('calendar', 'ok', todayEvents.length, note);
+      }
+      setText('googleUpdated', stale ? '실패' : timeText(fetchedAt));
+      document.getElementById('googleUpdated').classList.toggle('is-failed', stale);
+
+      const cardRows = todayEvents.map((event) => cardRow(todayEventTimes(event, todayKey).card, event.title, isPast(event, now) ? 'is-past' : ''));
+      if (stale && !covers) cardRows.push(noteRow('마지막 자료에 오늘 일정이 없습니다.'));
+      else if (stale && todayEvents.length) cardRows.unshift(noteRow(`${timeText(fetchedAt)} 기준 마지막 자료`));
+      const hidden = fillList('calendarCardList', cardRows, { stale: stale && todayEvents.length > 0 });
+      setText('calendarFoot', hidden ? `+${hidden}건 더 · 전체 일정 · Drive · 할 일 ›` : '전체 일정 · Drive · 할 일 ›');
+
+      const sub = document.getElementById('calendarSub');
+      sub.classList.toggle('is-failed', stale);
+      if (stale) sub.textContent = `불러오지 못함 · ${lastSuccessText(fetchedAt)} · 아래는 그때 자료`;
+
+      replaceRows('calendarTodayRows', todayEvents.map((event) =>
+        drawerRow(todayEventTimes(event, todayKey).drawer, event.title, isPast(event, now) ? 'is-past' : '')
+      ), covers ? '오늘 일정이 없습니다.' : '마지막 자료에 오늘 일정이 없습니다.');
+
+      // 이번 주 남은 일정은 날짜(KST)가 먼저, 같은 날 안에서는 종일 → 시각 순.
+      const eventDayKey = (event) => (event.all_day ? event.start_date : kstDateKey(asDate(event.starts_at) || now));
+      const laterEvents = events
+        .filter((event) => eventDayKey(event) > todayKey)
+        .sort((a, b) => `${eventDayKey(a)} ${eventSortKey(a)}`.localeCompare(`${eventDayKey(b)} ${eventSortKey(b)}`));
+      replaceRows('calendarWeekRows', laterEvents.map((event) => {
+        const key = eventDayKey(event);
+        const when = event.all_day ? `${dayLabel(key)} · 종일` : `${dayLabel(key)} · ${timeText(event.starts_at)}`;
+        return drawerRow(when, event.title);
+      }), '이번 주 남은 일정이 없습니다.');
+
+      renderDrive(data);
+      if (stale) setGoogleStatus('Google 갱신에 실패해 마지막 성공 자료를 보여 줍니다.', true);
+      else if (googleCallbackResult === 'connected') setGoogleStatus('Google 계정 연결이 완료되었습니다.');
+      else setGoogleStatus(`Google · ${timeText(fetchedAt)} 갱신`);
+    }
+
+    function renderDrive(data) {
+      const sharedDrive = data.drive_scope === 'shared';
+      setText('driveTitle', sharedDrive ? '회사 공유 Drive 최근 수정 파일' : '내 Drive 최근 수정 파일');
+      const rows = [];
+      (data.files || []).forEach((file) => {
+        let url;
+        try { url = new URL(file.open_url); } catch (_error) { return; }
+        if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') return;
+        const link = el('a', '', `${file.name} ↗`);
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        rows.push(drawerRow(`${dateText(file.modified_at)} ${timeText(file.modified_at)}`, link));
+      });
+      replaceRows('driveList', rows, '최근 수정 파일이 없습니다.');
+    }
+
+    function setGoogleStatus(message, isError = false) {
+      const status = document.getElementById('googleStatus');
+      status.textContent = googleCallbackResult === 'denied' ? 'Google 계정 연결이 취소되었습니다.' : message;
+      status.className = `status-line${isError || googleCallbackResult === 'denied' ? ' is-error' : ''}`;
+    }
+
+    function renderGoogleUnreachable() {
+      // API 연결 자체가 실패: 마지막으로 받은 응답의 성공 시각을 쓴다.
+      const lastAt = lastGoogle?.fetched_at || null;
+      setBig('calendar', 'failed', '불러오지 못함', lastSuccessText(lastAt));
+      fillList('calendarCardList', [noteRow('대시보드 서버에 연결하지 못했습니다.')]);
+      setText('googleUpdated', '실패');
+      document.getElementById('googleUpdated').classList.add('is-failed');
+      setGoogleStatus('Google API에 연결하지 못했습니다.', true);
+    }
+
+    async function loadGoogle() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/google', { cache: 'no-store' });
+        if (!response.ok) throw new Error('google unavailable');
+        lastGoogle = await response.json();
+        renderGoogle(lastGoogle);
+      } catch (_error) {
+        renderGoogleUnreachable();
+      }
+    }
+
+    // ── 할 일 (오늘 일정 서랍 안) ─────────────────────────────
+    function setTodoStatus(message, isError = false) {
+      const status = document.getElementById('todoStatus');
+      status.textContent = message;
+      status.className = `status-line${isError ? ' is-error' : ''}`;
+    }
+    function renderTodos() {
+      const rows = todoItems.map((item) => {
+        const row = el('li', 'todo-item');
+        const checkbox = el('input');
+        checkbox.type = 'checkbox';
+        checkbox.setAttribute('aria-label', `${item.text} 완료`);
+        checkbox.addEventListener('change', () => { if (checkbox.checked) deleteTodo(item.id, true, checkbox); });
+        const remove = el('button', 'todo-delete', '✕');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', `${item.text} 삭제`);
+        remove.addEventListener('click', () => deleteTodo(item.id, false));
+        row.append(checkbox, el('span', 'todo-text', item.text), remove);
+        return row;
+      });
+      replaceRows('todoList', rows, '아직 할 일이 없어요.');
+      setText('todoCount', `${todoItems.length}건`);
+    }
+    async function loadTodos() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/todos', { cache: 'no-store' });
+        if (!response.ok) throw new Error('todos unavailable');
+        todoItems = await response.json();
+        renderTodos();
+      } catch (_error) {
+        setTodoStatus('할 일을 불러오지 못했습니다.', true);
+      }
+    }
+    async function deleteTodo(todoId, completed, checkbox = null) {
+      if (pendingTodoDeletes.has(todoId)) return;
+      pendingTodoDeletes.add(todoId);
+      try {
+        const response = await fetch(`/api/todos/${todoId}`, { method: 'DELETE' });
+        if (!response.ok) throw new Error('todo delete failed');
+        todoItems = todoItems.filter((item) => item.id !== todoId);
+        renderTodos();
+        setTodoStatus(completed ? '완료했습니다.' : '삭제했습니다.');
+      } catch (_error) {
+        if (checkbox) checkbox.checked = false;
+        setTodoStatus(completed ? '완료 처리하지 못했습니다.' : '삭제하지 못했습니다.', true);
+      } finally {
+        pendingTodoDeletes.delete(todoId);
+      }
+    }
+    document.getElementById('todoForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const input = document.getElementById('todoInput');
+      const button = document.getElementById('todoAddButton');
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/todos', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+        });
+        if (!response.ok) throw new Error('todo create failed');
+        todoItems.push(await response.json());
+        input.value = '';
+        renderTodos();
+        setTodoStatus('추가했습니다.');
+        input.focus();
+      } catch (_error) {
+        setTodoStatus('추가하지 못했습니다.', true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    // ── 안 읽은 메일 ─────────────────────────────────────────
+    function mailTag(account) {
+      const [label, className] = accountMeta[account] || [account, 'daou'];
+      return el('span', `tag ${className}`, label);
+    }
+    function renderMail(mail, unreachable = false) {
+      const fetchedAt = mail.fetched_at || null;
+      const failed = unreachable || Boolean(mail.stale);
+      const notConnected = !failed && !fetchedAt;
+      const byAccount = mail.unread_by_account || {};
+      const counts = {};
+      Object.entries(byAccount).forEach(([account, count]) => {
+        const label = (accountMeta[account] || [account])[0];
+        counts[label] = (counts[label] || 0) + Number(count || 0);
+      });
+      const excluded = (mail.excluded_sender_domains || []).map((domain) => `@${domain}`).join(', ');
+      setText('mailCardMeta', excluded ? `사내(${excluded}) 제외` : '');
+      const total = Number(mail.unread_total || 0);
+      const split = Object.entries(counts).map(([label, count]) => `${label} ${count}`).join(' · ');
+
+      if (failed) setBig('mail', 'failed', '불러오지 못함', lastSuccessText(fetchedAt));
+      else if (notConnected) setBig('mail', 'waiting', '연동 준비 중', '메일 계정 설정 필요');
+      else setBig('mail', 'ok', total, split ? `통 · ${split}` : '통');
+      setText('mailUpdated', failed ? '실패' : fetchedAt ? timeText(fetchedAt) : '준비 중');
+      document.getElementById('mailUpdated').classList.toggle('is-failed', failed);
+
+      const items = (mail.items || []).slice(0, 10);
+      const cardRows = items.map((item) => cardRow(mailTag(item.account), item.subject || '(제목 없음)'));
+      if (failed && items.length) cardRows.unshift(noteRow(`${timeText(fetchedAt)} 기준 마지막 자료`));
+      if (failed && mail.error) cardRows.unshift(noteRow(mail.error));
+      if (!failed && !notConnected && !items.length) cardRows.push(noteRow('안 읽은 메일이 없습니다.'));
+      fillList('mailCardList', cardRows, { stale: failed && items.length > 0 });
+      setText('mailFoot', !failed && total ? `메일 ${total}통 모두 보기 ›` : '메일 모두 보기 ›');
+
+      setText('mailTitle', failed || notConnected ? '안 읽은 메일' : `안 읽은 메일 ${total}통`);
+      const sub = document.getElementById('mailSub');
+      sub.classList.toggle('is-failed', failed);
+      sub.textContent = failed
+        ? `불러오지 못함 · ${lastSuccessText(fetchedAt)} · 아래는 그때 자료`
+        : notConnected ? '메일 계정이 아직 연결되지 않았습니다.'
+        : `${Object.keys(byAccount).length}개 계정 통합${excluded ? ` · 사내(${excluded}) 제외` : ''} · 최신순 최대 10통 · ${timeText(fetchedAt)} 갱신`;
+      document.getElementById('mailRows').classList.toggle('is-stale', failed);
+      replaceRows('mailRows', items.map((item) => {
+        const label = (accountMeta[item.account] || [item.account])[0];
+        const href = safeHttpUrl(item.mailbox_url);
+        const main = el(href ? 'a' : 'div', '', item.subject || '(제목 없음)');
+        if (href) { main.href = href; main.target = '_blank'; main.rel = 'noopener noreferrer'; }
+        const box = el('div');
+        box.append(main, el('div', 'item-meta', item.sender || '발신자 없음'));
+        return drawerRow(`${label} · ${dateText(item.at)} ${timeText(item.at)}`, box);
+      }), failed ? '마지막 자료에 메일이 없습니다.' : '안 읽은 메일이 없습니다.');
+      const mailboxLink = document.getElementById('mailboxLink');
+      const firstMailbox = safeHttpUrl(items.find((item) => item.mailbox_url)?.mailbox_url);
+      mailboxLink.hidden = !firstMailbox;
+      if (firstMailbox) { mailboxLink.href = firstMailbox; mailboxLink.target = '_blank'; mailboxLink.rel = 'noopener noreferrer'; }
+    }
+
+    // ── 프로젝트 현황 (씽크와이즈) ────────────────────────────
+    function makeStatusSelect(project) {
+      const select = el('select', 'status-select');
+      select.setAttribute('aria-label', `${project.title} 상태`);
+      [['', '자동 유지'], ['running', '진행'], ['done', '완료'], ['hold', '보류']].forEach(([value, label]) => {
+        const option = el('option', '', label);
+        option.value = value;
+        select.append(option);
+      });
+      select.value = project.mark || '';
+      select.addEventListener('change', async () => {
+        const previous = project.mark || '';
+        select.disabled = true;
+        try {
+          const options = { method: select.value ? 'PUT' : 'DELETE', headers: {} };
+          if (select.value) {
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify({ mark: select.value, memo: '' });
+          }
+          const response = await fetch(`/api/project/${encodeURIComponent(project.hashfname)}/mark`, options);
+          if (!response.ok) throw new Error('status update failed');
+          await loadDashboard();
+        } catch (_error) {
+          select.value = previous;
+          window.alert('상태를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        } finally {
+          select.disabled = false;
+        }
+      });
+      return select;
+    }
+
+    function thinkwiseLastSuccess(health) {
+      return health?.workers?.thinkwise?.last_success_at || null;
+    }
+
+    function renderProjects(data, health, settings, unreachable = false) {
+      const lastSuccess = thinkwiseLastSuccess(health);
+      // generated_at은 서버를 막 켰을 때 아직 성공한 적이 없어도 채워져 있어 '마지막 성공'으로 쓰지 않는다.
+      const neverSucceeded = !lastSuccess;
+      const loading = !unreachable && neverSucceeded && health?.workers?.thinkwise?.running;
+      const failed = unreachable || Boolean(data.stale);
+      const kpi = data.kpi || {};
+      const idleProjects = data.idle_projects || [];
+      const total = Number(kpi.total_projects || 0);
+
+      if (loading) setBig('projects', 'waiting', '불러오는 중', '씽크와이즈 첫 갱신 대기');
+      else if (failed) setBig('projects', 'failed', '불러오지 못함', lastSuccessText(lastSuccess));
+      else setBig('projects', 'ok', idleProjects.length, `건 먼저 확인 · 전체 ${total}건`);
+      setText('thinkwiseUpdated', failed ? '실패' : timeText(lastSuccess));
+      document.getElementById('thinkwiseUpdated').classList.toggle('is-failed', failed && !loading);
+
+      const hasData = !neverSucceeded;
+      const cardRows = hasData ? idleProjects.map((project) =>
+        cardRow(el('span', 'tag warn', '정체'), `${project.title} — ${project.idle_days}일째 변경 없음`)
+      ) : [];
+      if (hasData) {
+        const moving = Number(kpi.active || 0) + Number(kpi.slowing || 0) + Number(kpi.running || 0);
+        cardRows.splice(3, 0, cardRow('진행', `${moving}건 움직이는 중 · 완료 ${Number(kpi.done || 0)}건`));
+      }
+      if (failed && hasData) cardRows.unshift(noteRow(`${timeText(lastSuccess)} 기준 마지막 자료`));
+      fillList('projectsCardList', cardRows, { stale: failed, limit: failed ? 5 : 4 });
+
+      const sub = document.getElementById('projectsSub');
+      sub.classList.toggle('is-failed', failed && !loading);
+      sub.textContent = loading ? '씽크와이즈 데이터를 불러오는 중입니다.'
+        : failed ? `불러오지 못함 · ${lastSuccessText(lastSuccess)} · 아래는 그때 자료`
+        : `씽크와이즈 · 전체 ${total}건 · ${timeText(lastSuccess)} 갱신 · 수동 표시가 자동 분류보다 우선`;
+      if (!hasData) return;
+
+      const summary = document.getElementById('projectStatusSummary');
+      summary.replaceChildren(...statusOrder.filter((status) => Number(kpi[status] || 0)).map((status) =>
+        el('span', `state ${statusMeta[status].className}`, `${statusMeta[status].label} ${kpi[status]}`)
+      ));
+      filters.forEach((button) => {
+        const status = button.dataset.filter;
+        const label = status === 'current' ? '현재 보기' : status === 'all' ? '전체' : statusMeta[status].label;
+        const count = status === 'current' ? total - Number(kpi.dormant || 0)
+          : status === 'all' ? total : Number(kpi[status] || 0);
+        button.textContent = `${label} ${count}`;
+      });
+
+      setText('idleProjectCount', `${idleProjects.length}건`);
+      replaceRows('idleProjectList', idleProjects.map((project) => {
+        const row = el('li', 'project-alert');
+        const main = el('div', 'main');
+        main.append(el('div', '', project.title),
+          el('div', 'item-meta', `${project.creator || '개설자 미확인'} · 참여 ${project.members}명 · ${dateText(project.last_touch)} 최종 수정 · ${project.idle_days}일째 정체`));
+        row.append(main, makeStatusSelect(project));
+        return row;
+      }), '현재 정체된 프로젝트가 없습니다.');
+
+      renderProjectRows(data.projects || []);
+      renderRecentEdits(data.recent_edits || [], health);
+      renderOnline(kpi, data.online_users || [], Number(settings?.online_minutes || 15));
+      if (settings) renderCriteria(settings);
+    }
+
+    function renderProjectRows(projects) {
+      const body = document.getElementById('projectRows');
+      body.replaceChildren(...projects.map((project) => {
+        const row = el('tr');
+        row.dataset.status = project.current_status;
+        row.dataset.search = `${project.title} ${project.creator || ''}`.toLocaleLowerCase('ko-KR');
+        const titleCell = el('td'); titleCell.append(el('strong', '', project.title));
+        const statusCell = el('td');
+        const meta = statusMeta[project.current_status] || statusMeta.dormant;
+        statusCell.append(el('span', `state ${meta.className}`, meta.label));
+        const touched = el('td', 'tabular', project.idle_days === 0 ? `오늘 ${timeText(project.last_touch)}` : dateText(project.last_touch));
+        const action = el('td'); action.append(makeStatusSelect(project));
+        row.append(titleCell, statusCell, el('td', '', project.creator || '미확인'), touched, action);
+        return row;
+      }));
+      updateRows();
+    }
+
+    function renderRecentEdits(items, health) {
+      const worker = health?.workers?.recent_edits;
+      const failed = Boolean(worker?.last_error_at && (!worker.last_success_at || worker.last_error_at > worker.last_success_at));
+      const status = document.getElementById('recentEditStatus');
+      status.className = `status-line${failed ? ' is-error' : ''}`;
+      status.textContent = failed ? `불러오지 못함 · ${lastSuccessText(worker.last_success_at)}` : '오늘(KST) 변경 · 최신순 6건';
+      replaceRows('recentEditList', items.slice(0, 6).map((item) => {
+        const [label, className] = actionMeta[item.gubun] || [item.gubun, 'action-move'];
+        const box = el('div');
+        const head = el('div');
+        head.append(el('span', `action-label ${className}`, label), document.createTextNode(` ${item.detail}`));
+        box.append(head, el('div', 'item-meta', `${item.who} · ${item.project || '프로젝트 미확인'}`));
+        return drawerRow(timeText(item.at), box);
+      }), '오늘 변경 기록이 없습니다.');
+    }
+
+    function renderOnline(kpi, users, onlineMinutes) {
+      setText('onlineSummary', `최근 ${onlineMinutes}분 이내 활동 · 최근 30일 사용자 ${kpi.active_users_30d}명 중 ${kpi.online_now}명`);
+      const people = document.getElementById('onlinePeople');
+      people.replaceChildren(...users.map((user) =>
+        el('span', 'person', `${user.name} · ${user.project || '프로젝트 미확인'} · ${timeText(user.at)}`)
+      ));
+      if (!users.length) people.append(el('span', 'person', '최근 활동 사용자가 없습니다.'));
+    }
+
+    function renderCriteria(settings) {
+      const active = Number(settings.active_days);
+      const idle = Number(settings.idle_days);
+      const dormant = Number(settings.dormant_days);
+      setText('criteriaText', `마지막 수정일 기준으로 활발 ${active}일 이내, 둔화 ${active + 1}~${idle - 1}일, 정체 ${idle}~${dormant - 1}일, 오래 멈춤 ${dormant}일 이상으로 계산합니다. 완료·진행·보류 표시가 있으면 현재 상태에 우선 적용하며, 표시를 취소하면 자동 분류로 돌아갑니다.`);
+    }
+
+    function updateRows() {
+      const query = search.value.trim().toLocaleLowerCase('ko-KR');
+      let visible = 0;
+      [...document.querySelectorAll('#projectRows tr')].forEach((row) => {
+        const matchesFilter = activeFilter === 'all' || (
+          activeFilter === 'current'
+            ? row.dataset.status !== 'dormant' || Boolean(query)
+            : row.dataset.status === activeFilter
+        );
+        const matchesQuery = !query || row.dataset.search.includes(query);
+        row.hidden = !(matchesFilter && matchesQuery);
+        if (!row.hidden) visible += 1;
+      });
+      empty.style.display = visible ? 'none' : 'block';
+    }
+    filters.forEach((button) => {
+      button.addEventListener('click', () => {
+        activeFilter = button.dataset.filter;
+        filters.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+        updateRows();
+      });
+    });
+    search.addEventListener('input', updateRows);
+    document.getElementById('showAllProjects').addEventListener('click', (event) => {
+      event.preventDefault();
+      filters.find((button) => button.dataset.filter === 'all')?.click();
+    });
+
+    // ── 분류 기준 설정 ───────────────────────────────────────
+    document.getElementById('settingsButton').addEventListener('click', async () => {
+      try {
+        const response = await fetch('/api/settings', { cache: 'no-store' });
+        if (!response.ok) throw new Error('settings unavailable');
+        const settings = await response.json();
+        document.getElementById('activeDays').value = settings.active_days;
+        document.getElementById('idleDays').value = settings.idle_days;
+        document.getElementById('dormantDays').value = settings.dormant_days;
+        document.getElementById('onlineMinutes').value = settings.online_minutes;
+        settingsDialog.showModal();
+      } catch (_error) {
+        window.alert('설정을 불러오지 못했습니다.');
+      }
+    });
+    document.getElementById('settingsCancel').addEventListener('click', () => settingsDialog.close());
+    document.getElementById('settingsForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const payload = {
+        active_days: Number(document.getElementById('activeDays').value),
+        idle_days: Number(document.getElementById('idleDays').value),
+        dormant_days: Number(document.getElementById('dormantDays').value),
+        online_minutes: Number(document.getElementById('onlineMinutes').value)
+      };
+      try {
+        const response = await fetch('/api/settings', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error('settings update failed');
+        settingsDialog.close();
+        await loadDashboard();
+      } catch (_error) {
+        window.alert('기준일은 활발 < 정체 < 오래 멈춤 순서로 입력해 주세요.');
+      }
+    });
+
+    // ── 대시보드 API (씽크와이즈·메일) ─────────────────────────
+    function renderNotice(text, className) {
+      const notice = document.getElementById('dataNotice');
+      notice.className = `data-notice ${className}`;
+      notice.textContent = text;
+    }
+
+    async function loadDashboard() {
+      if (isFile) return;
+      try {
+        const [dashboardResponse, healthResponse, settingsResponse] = await Promise.all([
+          fetch('/api/dashboard', { cache: 'no-store' }),
+          fetch('/api/health', { cache: 'no-store' }),
+          fetch('/api/settings', { cache: 'no-store' })
+        ]);
+        if (!dashboardResponse.ok || !healthResponse.ok || !settingsResponse.ok) throw new Error('dashboard unavailable');
+        const [dashboard, health, settings] = await Promise.all([dashboardResponse.json(), healthResponse.json(), settingsResponse.json()]);
+        lastDashboard = dashboard;
+        lastHealth = health;
+        renderProjects(dashboard, health, settings);
+        renderMail(dashboard.mail || {});
+        const degraded = dashboard.stale || health.status !== 'ok';
+        renderNotice(
+          degraded ? '일부 데이터를 불러오지 못했습니다. 해당 카드에 마지막 성공 시각을 표시합니다.'
+            : health.demo_mode ? '개발 모드 · API에 연결된 가상 데이터입니다.'
+            : '실데이터 연결됨 · 모든 수치는 마지막 갱신 시점 기준입니다.',
+          degraded ? 'is-stale' : health.demo_mode ? 'is-demo' : 'is-live'
+        );
+      } catch (_error) {
+        renderNotice('대시보드 서버에 연결하지 못했습니다. 카드에 마지막 성공 시각을 표시합니다.', 'is-stale');
+        renderProjects(lastDashboard || {}, lastHealth, null, true);
+        renderMail(lastDashboard?.mail || {}, true);
+      } finally {
+        document.querySelector('main.dashboard').setAttribute('aria-busy', 'false');
+      }
+    }
+
+    // ── 상세 서랍 ────────────────────────────────────────────
+    function openDetail(key, trigger) {
+      drawer.querySelectorAll('[data-section]').forEach((section) => {
+        section.hidden = section.dataset.section !== key;
+      });
+      drawer.classList.toggle('is-wide', key === 'projects');
+      drawer.scrollTop = 0;
+      lastTrigger = trigger;
+      drawer.hidden = false;
+      backdrop.hidden = false;
+      document.getElementById('drawerClose').focus();
+    }
+    function closeDetail() {
+      drawer.hidden = true;
+      backdrop.hidden = true;
+      if (lastTrigger) lastTrigger.focus();
+    }
+    document.querySelectorAll('[data-detail]').forEach((card) => {
+      card.addEventListener('click', () => openDetail(card.dataset.detail, card));
+    });
+    document.getElementById('drawerClose').addEventListener('click', closeDetail);
+    backdrop.addEventListener('click', closeDetail);
+    document.addEventListener('keydown', (event) => {
+      // 설정 창이 열려 있으면 Esc는 설정 창만 닫는다.
+      if (event.key === 'Escape' && !drawer.hidden && !settingsDialog.open) closeDetail();
+    });
+
+    function renderToday() {
+      const now = new Date();
+      const label = new Intl.DateTimeFormat('ko-KR', {
+        timeZone: KST, year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
+      }).format(now);
+      setText('todayLabel', `${label} · KST`);
+    }
+
+    renderToday();
+    if (isFile) {
+      renderNotice('파일로 열었습니다. 실행 중인 대시보드 서버에서 데이터를 표시합니다.', 'is-demo');
+    } else {
+      loadDashboard();
+      loadGoogle();
+      loadTodos();
+      if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
+        openDetail('calendar', document.getElementById('calendarCard'));
+      }
+      window.setInterval(loadDashboard, 60000);
+      window.setInterval(loadGoogle, 60000);
+      window.setInterval(loadTodos, 60000);
+      // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
+      window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
+    }
+  })();
+</script>
+</body>
+</html>

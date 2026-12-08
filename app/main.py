@@ -33,7 +33,8 @@ from app.state_store import DashboardStateStore
 from app.worklog_index import SQLiteWorkLogIndex
 
 
-FRONTEND_FILE = PROJECT_ROOT / "경영대시보드_예시화면_v2.html"
+# v3 한 화면 구조(승인 목업 `경영대시보드_예시화면_v3.html`)의 서비스판. 이전 탭 구조 v2는 되돌릴 때 쓰도록 남겨 둔다.
+FRONTEND_FILE = PROJECT_ROOT / "경영대시보드_화면.html"
 
 
 def create_app(

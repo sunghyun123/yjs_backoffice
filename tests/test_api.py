@@ -60,7 +60,7 @@ def test_dashboard_and_health_are_ready_in_demo_mode() -> None:
     assert len(google.json()["files"]) == 2
 
 
-def test_dashboard_page_serves_approved_mockup() -> None:
+def test_dashboard_page_serves_single_screen_layout() -> None:
     app = create_app(make_settings())
     with TestClient(app) as client:
         response = client.get("/")
@@ -69,43 +69,35 @@ def test_dashboard_page_serves_approved_mockup() -> None:
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-frame-options"] == "DENY"
     assert "access-control-allow-origin" not in response.headers
-    assert "프로젝트 현재 상태" in response.text
-    assert "최근 안 읽은 메일" in response.text
-    assert "fetch('/api/dashboard'" in response.text
-    assert "setInterval(loadDashboard, 60000)" in response.text
-    assert "textContent" in response.text
-    assert "innerHTML" not in response.text
-    assert "메일 갱신 실패" in response.text
-    assert "settings.online_minutes" in response.text
-    assert "user.project || '프로젝트 미확인'" in response.text
-    assert "health.source?.last_sync_at" in response.text
-    assert 'data-filter="current" aria-pressed="true"' in response.text
-    assert "let activeFilter = 'current'" in response.text
-    assert "showInitialLoadingState()" in response.text
-    assert "row.dataset.status !== 'dormant' || Boolean(query)" in response.text
-    assert 'id="showAllProjects"' in response.text
-    assert 'id="mailboxLink"' in response.text
-    assert 'class="panel mail-panel"' in response.text
-    assert 'id="todoInput"' in response.text
-    assert 'id="calendarList"' in response.text
-    assert 'id="driveList"' in response.text
-    assert 'id="googleConnectLink"' in response.text
-    assert "fetch('/api/google'" in response.text
-    assert 'class="executive-weekly"' in response.text
-    assert 'role="tablist"' in response.text
-    assert 'id="googleTab"' in response.text
-    assert 'id="thinkwiseTab"' in response.text
-    assert 'id="googlePanel"' in response.text
-    assert 'id="thinkwisePanel"' in response.text
-    assert 'aria-selected="true"' in response.text
-    assert 'id="thinkwisePanel" role="tabpanel" aria-labelledby="thinkwiseTab" hidden' in response.text
-    assert "activateDashboardTab('google')" in response.text
-    assert "회사 공유 Drive 최근 수정 파일" in response.text
-    assert "fetch('/api/todos'" in response.text
-    assert "완료하면 목록에서 자동으로 정리됩니다." in response.text
-    assert "(mail.items || []).slice(0, 10)" in response.text
-    # core.autocrlf=true 체크아웃에서는 본문이 CRLF 라 여러 줄 단언은 정규화 후 비교한다.
-    assert ".mail-list {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));" in response.text.replace("\r\n", "\n")
+    text = response.text
+    # v3 한 화면 구조: 탭 없음, 카드 + 상세 서랍, 준비 중 카드 3개
+    assert 'role="tablist"' not in text
+    assert 'data-detail="calendar"' in text
+    assert 'data-detail="mail"' in text
+    assert 'data-detail="projects"' in text
+    assert 'id="drawer"' in text
+    assert text.count("준비 중") >= 3
+    # 기존 API를 그대로 쓴다
+    for api in ("fetch('/api/dashboard'", "fetch('/api/google'", "fetch('/api/todos'", "fetch('/api/health'"):
+        assert api in text
+    assert "setInterval(loadDashboard, 60000)" in text
+    # 밖에서 온 문자열은 textContent로만 출력
+    assert "innerHTML" not in text
+    # 실패는 0이 아니라 '불러오지 못함 · 마지막 성공'
+    assert "'불러오지 못함'" in text
+    assert "마지막 성공" in text
+    assert "workers?.thinkwise?.last_success_at" in text
+    # 오늘 = KST 달력으로 거른다(서버 dday를 쓰지 않음)
+    assert "timeZone: KST" in text
+    assert "T00:00:00+09:00" in text
+    assert "eventOverlapsDay(event, todayKey)" in text
+    # v2 기능은 서랍으로 옮겨 유지
+    for marker in ('id="todoInput"', 'id="driveList"', 'id="googleConnectLink"', 'id="projectRows"',
+                   'id="settingsButton"', 'id="mailboxLink"', 'id="showAllProjects"',
+                   'data-filter="current" aria-pressed="true"'):
+        assert marker in text
+    assert "row.dataset.status !== 'dormant' || Boolean(query)" in text
+    assert "(mail.items || []).slice(0, 10)" in text
 
 
 def test_tailscale_identity_is_required_when_enabled() -> None:
