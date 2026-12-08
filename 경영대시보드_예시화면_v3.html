@@ -73,9 +73,14 @@
   .briefing .more { margin-left: auto; flex: none; color: var(--text-faint); font-size: 13px; }
 
   /* ② 요약 카드 격자: 위 3칸, 아래 3칸 */
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  /* 카드 줄 높이 = (화면 높이 − 카드 위쪽 약 200px − 아래 여백·줄 간격 약 35px) ÷ 2, 최소 250px.
+     1600×900 모니터에서 브라우저를 최대화하면 보이는 높이가 약 770px뿐이라 고정 300px이면 넘친다(2026-12-08 실측). */
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+    grid-auto-rows: max(250px, calc((100vh - 235px) / 2));
+  }
   .card {
-    display: flex; flex-direction: column; gap: 10px; min-height: 300px; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; min-height: 0;
     background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
     box-shadow: var(--shadow); cursor: pointer; text-align: left;
   }
