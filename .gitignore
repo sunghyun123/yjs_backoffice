@@ -39,3 +39,4 @@ venv/
 *.sqlite3
 uploads/
 data/local/
+data/worklog/

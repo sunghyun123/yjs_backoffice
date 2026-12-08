@@ -75,6 +75,7 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     assert 'data-detail="calendar"' in text
     assert 'data-detail="mail"' in text
     assert 'data-detail="projects"' in text
+    assert 'data-detail="worklog"' in text
     assert 'id="drawer"' in text
     assert text.count("준비 중") >= 3
     # 기존 API를 그대로 쓴다

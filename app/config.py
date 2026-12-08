@@ -86,10 +86,26 @@ class Settings(BaseSettings):
     # 이 시각(KST) 전에는 만들지 않는다. 자정 직후에 하루 2회 중 1회를 써 버리지 않게 한다.
     briefing_start_hour: int = Field(default=6, ge=0, le=23)
 
+    # 직원별 오늘 한 일(요구 5). 웹버전 서버(.15)가 내보낸 JSON 파일 경로(scripts/web_worklog_export.py).
+    # 비어 있으면 카드는 '준비 중'. 대시보드 서버는 웹버전 DB에 직접 붙지 않는다(방화벽을 넓히지 않음).
+    worklog_export_path: str = ""
+    # 웹버전 서버가 10분마다 보내므로, 이보다 오래된 자료는 숫자 대신 '불러오지 못함'으로 보인다.
+    worklog_max_age_seconds: int = Field(default=1800, ge=300, le=86400)
+    # '오늘 기록 없음' 목록에서도 뺄 회원 번호(개인이 아닌 계정). 2026-12-08 결정: 1(관리자)·2(어드민).
+    worklog_exclude_member_nos: str = "1,2"
+
     @field_validator("app_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
         ZoneInfo(value)
+        return value
+
+    @field_validator("worklog_exclude_member_nos")
+    @classmethod
+    def validate_member_numbers(cls, value: str) -> str:
+        for raw in value.split(","):
+            if raw.strip() and not raw.strip().isdigit():
+                raise ValueError("WORKLOG_EXCLUDE_MEMBER_NOS는 쉼표로 구분한 회원 번호여야 합니다.")
         return value
 
     @field_validator("db_charset")
@@ -215,6 +231,18 @@ class Settings(BaseSettings):
             if domain and domain not in domains:
                 domains.append(domain)
         return tuple(domains)
+
+    @property
+    def worklog_excluded_members(self) -> frozenset[int]:
+        return frozenset(int(raw) for raw in self.worklog_exclude_member_nos.split(",") if raw.strip())
+
+    @property
+    def resolved_worklog_export_path(self) -> Path | None:
+        raw_path = self.worklog_export_path.strip()
+        if not raw_path:
+            return None
+        path = Path(raw_path)
+        return path if path.is_absolute() else PROJECT_ROOT / path
 
     @property
     def timezone(self) -> ZoneInfo:

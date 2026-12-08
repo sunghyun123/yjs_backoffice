@@ -37,6 +37,7 @@ from app.runtime import DashboardRuntime
 from app.security import install_security_middleware
 from app.service import DashboardService, DemoRepository
 from app.state_store import DashboardStateStore
+from app.web_worklog import DemoWorklogSource, WebWorklogSource, WorklogSnapshot
 from app.worklog_index import SQLiteWorkLogIndex
 
 
@@ -83,6 +84,7 @@ def create_app(
         timezone=runtime_settings.timezone,
         start_hour=runtime_settings.briefing_start_hour,
     )
+    worklog_source = _make_worklog_source(runtime_settings)
     oauth_manager = google_oauth_manager or GoogleOAuthManager(
         runtime_settings,
         service,
@@ -139,6 +141,11 @@ def create_app(
     async def briefing() -> BriefingSnapshot:
         # 저장된 결과만 읽는다. AI 호출은 서버 루프(BriefingRuntime.tick)에서만 일어난다.
         return briefing_runtime.snapshot()
+
+    @app.get("/api/worklog", response_model=WorklogSnapshot)
+    def worklog() -> WorklogSnapshot:
+        # 웹버전 서버가 보낸 집계 파일을 읽기만 한다(파일이 바뀔 때만 다시 계산). 가지 제목·본문은 없다.
+        return worklog_source.snapshot()
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
@@ -340,6 +347,18 @@ def _make_google_collector(settings: Settings) -> GoogleCollector:
         refresh_interval_sec=settings.google_refresh_seconds,
         configured=settings.google_enabled,
         shared_drive_id=settings.google_shared_drive_id,
+    )
+
+
+def _make_worklog_source(settings: Settings) -> WebWorklogSource | DemoWorklogSource:
+    path = settings.resolved_worklog_export_path
+    if path is None and settings.app_demo_mode:
+        return DemoWorklogSource(settings.timezone, settings.worklog_excluded_members)
+    return WebWorklogSource(
+        path,
+        settings.timezone,
+        max_age_seconds=settings.worklog_max_age_seconds,
+        exclude_member_nos=settings.worklog_excluded_members,
     )
 
 
