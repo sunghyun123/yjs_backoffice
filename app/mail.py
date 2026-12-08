@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import imaplib
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -16,6 +17,10 @@ from app.domain import MailAccountName, MailItem, MailSnapshot
 
 
 logger = logging.getLogger(__name__)
+
+# 보낸 사람 헤더를 한 번에 읽는 메일 수. 명령 한 줄 길이를 서버 한도 안에 두려고 나눈다.
+_FROM_FETCH_CHUNK = 100
+_UID_IN_FETCH = re.compile(rb"UID (\d+)")
 
 
 def _is_excluded_sender(address: str, domains: tuple[str, ...]) -> bool:
@@ -50,6 +55,8 @@ class ImapConnection(Protocol):
     def list(self, directory: str = '""', pattern: str = "*"): ...
 
     def uid(self, command: str, *args): ...
+
+    def response(self, code: str): ...
 
 
 ImapFactory = Callable[[str, int, int], ImapConnection]
@@ -102,6 +109,8 @@ class MailCollector:
         self._timeout_seconds = timeout_seconds
         self._imap_factory = imap_factory
         self._date_parse_failures = 0
+        # 계정 이름 -> (UIDVALIDITY, {UID: 사내 발신이냐}). 한 프로세스 안에서만 살아 재시작 후 첫 주기는 전부 읽는다.
+        self._sender_verdicts: dict[str, tuple[bytes, dict[bytes, bool]]] = {}
 
     @property
     def configured(self) -> bool:
@@ -171,33 +180,16 @@ class MailCollector:
             if status != "OK":
                 raise ValueError("INBOX 선택 실패")
             excluded = self._excluded_sender_domains.get(account.name, ())
-            # 1차: IMAP 서버 검색에서 제외한다. 안 읽은 수와 목록이 같은 검색 결과에서 나오므로
-            # "숫자는 사내 메일을 세는데 목록은 뺐다" 같은 어긋남이 생길 수 없다.
-            criteria = ["UNSEEN"]
-            for domain in excluded:
-                criteria += ["NOT", "FROM", f'"@{domain}"']
-            status, data = connection.search(None, *criteria)
-            if status != "OK":
-                raise ValueError("안 읽은 메일 검색 실패")
-            message_ids = data[0].split() if data and data[0] else []
+            if excluded:
+                message_ids = self._unseen_without_excluded(connection, account.name, excluded)
+            else:
+                message_ids = self._search(connection, "UNSEEN")
+            # 개수와 목록이 같은 집합(message_ids)에서 나오므로 둘이 어긋나지 않는다.
             selected_ids = message_ids[-self._max_items_per_account :]
-            items: list[MailItem] = []
-            leaked = 0
-            for message_id in reversed(selected_ids):
-                item, sender_address = self._fetch_header(connection, message_id, account)
-                # 2차: 서버가 NOT FROM을 무시하면 1차가 조용히 꺼진다. 받아온 주소를 정확히
-                # 비교해 목록에서는 빼고, 그 사실을 로그로 남겨 서버 검색을 의심하게 만든다.
-                if _is_excluded_sender(sender_address, excluded):
-                    leaked += 1
-                    continue
-                items.append(item)
-            if leaked:
-                logger.warning(
-                    "%s 계정: 서버 검색이 제외 도메인 메일 %d건을 거르지 않았습니다. "
-                    "안 읽은 수가 실제보다 많을 수 있습니다.",
-                    account.name,
-                    leaked,
-                )
+            items = [
+                self._fetch_header(connection, message_id, account, use_uid=bool(excluded))
+                for message_id in reversed(selected_ids)
+            ]
             return len(message_ids), items
         finally:
             try:
@@ -205,16 +197,78 @@ class MailCollector:
             except (imaplib.IMAP4.error, OSError):
                 pass
 
+    @staticmethod
+    def _search(connection: ImapConnection, *criteria: str, use_uid: bool = False) -> list[bytes]:
+        if use_uid:
+            status, data = connection.uid("SEARCH", None, *criteria)
+        else:
+            status, data = connection.search(None, *criteria)
+        if status != "OK":
+            raise ValueError("안 읽은 메일 검색 실패")
+        return data[0].split() if data and data[0] else []
+
+    def _unseen_without_excluded(
+        self,
+        connection: ImapConnection,
+        account_name: str,
+        domains: tuple[str, ...],
+    ) -> list[bytes]:
+        """안 읽은 메일 UID 중 보낸 사람 주소가 제외 도메인이 아닌 것(오래된 순)."""
+        # 다우 IMAP 실측(2026-12-08, 안 읽은 931통): ① NOT FROM은 에러 없이 무시한다(결과 931통
+        # 그대로). ② SEARCH가 주는 일반 번호는 '검색 결과 안의 순번'(1~931)이라 FETCH의 메일 번호와
+        # 맞지 않는다 → 이 계정은 UID로만 검색·조회한다. 검색 조건이 서버마다 다르게 해석될 수 있어
+        # 보낸 사람은 헤더를 직접 읽어 정확히 비교한다(하위 도메인 포함, 표시 이름은 보지 않음).
+        # 헤더 읽기가 느리므로(931통에 약 36초) UID별 판정을 기억해 두고 새 메일만 읽는다.
+        # 보낸 사람은 바뀌지 않으므로 기억이 낡지 않는다. 번호표 UID는 세션이 바뀌어도 유지되고,
+        # 서버가 번호 체계를 새로 매기면(UIDVALIDITY 변경) 기억을 버린다.
+        _, validity_data = connection.response("UIDVALIDITY")
+        validity = validity_data[0] if validity_data and validity_data[0] else None
+        cached_validity, verdicts = self._sender_verdicts.get(account_name, (None, {}))
+        if validity is None or validity != cached_validity:
+            verdicts = {}
+        unseen = self._search(connection, "UNSEEN", use_uid=True)
+        # 읽음 처리돼 목록에서 빠진 UID는 버려서 기억이 끝없이 커지지 않게 한다.
+        verdicts = {uid: verdicts[uid] for uid in unseen if uid in verdicts}
+        if validity is not None:
+            self._sender_verdicts[account_name] = (validity, verdicts)
+        unknown = [uid for uid in unseen if uid not in verdicts]
+        for start in range(0, len(unknown), _FROM_FETCH_CHUNK):
+            chunk = unknown[start : start + _FROM_FETCH_CHUNK]
+            # BODY.PEEK: 헤더를 읽어도 읽음 표시가 남지 않는다(readonly SELECT와 이중 보호).
+            status, data = connection.uid(
+                "FETCH", b",".join(chunk), "(BODY.PEEK[HEADER.FIELDS (FROM)])"
+            )
+            if status != "OK":
+                raise ValueError("메일 보낸 사람 조회 실패")
+            # 덩어리마다 바로 기억한다: 첫 주기가 중간에 실패해도 다음 주기는 이어서 읽는다.
+            for part in data:
+                if not (isinstance(part, tuple) and isinstance(part[1], bytes)):
+                    continue
+                match = _UID_IN_FETCH.search(part[0])
+                if match is None:
+                    continue
+                message = BytesParser(policy=policy.default).parsebytes(part[1])
+                _, address = parseaddr(decode_mime_header(message.get("From")))
+                verdicts[match.group(1)] = _is_excluded_sender(address.strip(), domains)
+        missing = sum(1 for uid in unseen if uid not in verdicts)
+        if missing:
+            # 응답에서 빠진 메일은 판정할 수 없다. 사내 메일이 섞일 수 있으니 실패로 알린다.
+            raise ValueError(f"보낸 사람을 확인하지 못한 메일 {missing}건")
+        return [uid for uid in unseen if not verdicts[uid]]
+
     def _fetch_header(
         self,
         connection: ImapConnection,
         message_id: bytes,
         account: MailAccount,
-    ) -> tuple[MailItem, str]:
-        status, data = connection.fetch(
-            message_id,
-            "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])",
-        )
+        *,
+        use_uid: bool = False,
+    ) -> MailItem:
+        parts = "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])"
+        if use_uid:
+            status, data = connection.uid("FETCH", message_id, parts)
+        else:
+            status, data = connection.fetch(message_id, parts)
         if status != "OK":
             raise ValueError("메일 헤더 조회 실패")
         header_bytes = next(
@@ -233,15 +287,12 @@ class MailCollector:
         sender = sender_name.strip() or sender_address.strip() or "발신자 없음"
         subject = decode_mime_header(message.get("Subject")) or "(제목 없음)"
         at = self._parse_date(message.get("Date"))
-        return (
-            MailItem(
-                account=account.name,
-                sender=sender,
-                subject=subject,
-                at=at,
-                mailbox_url=account.mailbox_url,
-            ),
-            sender_address.strip(),
+        return MailItem(
+            account=account.name,
+            sender=sender,
+            subject=subject,
+            at=at,
+            mailbox_url=account.mailbox_url,
         )
 
     def _parse_date(self, value: str | None) -> datetime | None:

@@ -152,25 +152,47 @@ def test_dashboard_service_uses_mail_collector_in_real_data_mode() -> None:
 
 
 class SenderImap(FakeImap):
-    """보낸 사람이 메일마다 다른 IMAP. 서버가 NOT FROM을 무시하는 경우도 흉내 낸다."""
+    """보낸 사람이 메일마다 다른 IMAP(UID 기준). 2026-12-08 운영 실측한 다우처럼
+    검색의 FROM 판정은 믿을 수 없다고 보고, 수집기가 SEARCH에 FROM을 쓰지 않는지 기록한다."""
 
-    def __init__(self, senders: dict[bytes, str], ids: bytes) -> None:
+    def __init__(self, senders: dict[bytes, str], *, validity: bytes = b"7") -> None:
         super().__init__()
         self.senders = senders
-        self.ids = ids
-        self.criteria: tuple = ()
+        self.validity = validity
+        self.drop_from_fetch: set[bytes] = set()  # 응답에서 빠뜨릴 UID(서버 오동작 흉내)
+        self.searches: list[tuple] = []
+        self.sender_fetches: list[bytes] = []
 
     def search(self, charset, *criteria):
-        self.criteria = criteria
-        return "OK", [self.ids]
+        raise AssertionError("제외 도메인 계정은 UID 검색만 써야 한다")
 
     def fetch(self, message_set, message_parts):
+        raise AssertionError("제외 도메인 계정은 UID 조회만 써야 한다")
+
+    def response(self, code):
+        return code, [self.validity]
+
+    def uid(self, command, *args):
+        if command == "SEARCH":
+            self.searches.append(tuple(arg for arg in args if arg is not None))
+            return "OK", [b" ".join(self.senders)]
+        message_set, parts = args
+        if "HEADER.FIELDS (FROM)" in parts:
+            self.sender_fetches.append(message_set)
+            data: list = []
+            for seq, uid in enumerate(message_set.split(b","), start=1):
+                if uid in self.drop_from_fetch:
+                    continue
+                header = f"From: {self.senders[uid]}\r\n\r\n".encode()
+                prefix = b"%d (UID %s BODY[HEADER.FIELDS (\"FROM\")] {%d}" % (seq, uid, len(header))
+                data += [(prefix, header), b")"]
+            return "OK", data
         header = (
             f"From: {self.senders[message_set]}\r\n"
             f"Subject: s\r\n"
             f"Date: {self.date_header}\r\n\r\n"
         ).encode()
-        return "OK", [(b"header", header), b")"]
+        return "OK", [(b"1 (UID " + message_set + b" BODY[...] {1}", header), b")"]
 
 
 def _daou_collector(fake: FakeImap, domains: tuple[str, ...]) -> MailCollector:
@@ -183,48 +205,80 @@ def _daou_collector(fake: FakeImap, domains: tuple[str, ...]) -> MailCollector:
     )
 
 
-def test_mail_collector_asks_server_to_exclude_internal_domain() -> None:
-    fake = SenderImap({b"1": "Ext <a@partner.test>"}, b"1")
+def _mixed_senders() -> dict[bytes, str]:
+    return {
+        b"11": "Ext <a@partner.test>",
+        b"12": "사내 <b@yec95.com>",
+        b"13": "Sub <c@mail.yec95.com>",
+        b"14": "Look <d@notyec95.com>",
+        b"15": '"b@yec95.com" <e@partner.test>',
+    }
+
+
+def test_mail_collector_excludes_internal_mail_from_count_and_list() -> None:
+    fake = SenderImap(_mixed_senders())
 
     snapshot = _daou_collector(fake, ("yec95.com",)).collect()
 
-    # 서버 검색에서 거르므로 안 읽은 수와 목록이 같은 결과에서 나온다.
-    assert fake.criteria == ("UNSEEN", "NOT", "FROM", '"@yec95.com"')
-    assert snapshot.unread_by_account == {"daou": 1}
+    # 서버 검색의 보낸 사람 판정(FROM·NOT FROM)을 쓰지 않는다.
+    assert fake.searches == [("UNSEEN",)]
+    # 주소의 도메인을 정확히 비교: 사내·하위 도메인만 빼고, 비슷한 도메인·표시 이름은 남긴다.
+    # 개수와 목록이 같은 집합에서 나오므로 둘이 일치한다.
+    assert snapshot.unread_by_account == {"daou": 3}
+    assert [item.sender for item in snapshot.items] == ["b@yec95.com", "Look", "Ext"]
     assert snapshot.excluded_sender_domains == ["yec95.com"]
-    assert [item.sender for item in snapshot.items] == ["Ext"]
+    assert fake.sender_fetches == [b"11,12,13,14,15"]
 
 
-def test_mail_collector_drops_internal_mail_when_server_ignores_filter(caplog) -> None:
-    # 서버가 NOT FROM을 무시하고 사내 메일까지 돌려준 상황.
-    fake = SenderImap(
-        {
-            b"1": "Ext <a@partner.test>",
-            b"2": "사내 <b@yec95.com>",
-            b"3": "Sub <c@mail.yec95.com>",
-            b"4": "Look <d@notyec95.com>",
-        },
-        b"1 2 3 4",
-    )
+def test_mail_collector_reads_only_new_senders_on_next_cycle() -> None:
+    fake = SenderImap(_mixed_senders())
+    collector = _daou_collector(fake, ("yec95.com",))
+    collector.collect()
 
-    with caplog.at_level(logging.WARNING, logger="app.mail"):
-        snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+    # 다음 주기: 11번은 읽음 처리돼 빠지고 사내 메일 16번이 새로 왔다.
+    del fake.senders[b"11"]
+    fake.senders[b"16"] = "사내2 <f@yec95.com>"
+    snapshot = collector.collect()
 
-    # 정확한 도메인 비교: 하위 도메인은 빼고, 이름만 비슷한 외부 도메인은 남긴다.
-    assert sorted(item.sender for item in snapshot.items) == ["Ext", "Look"]
-    # 서버가 센 수는 그대로라 실제보다 많을 수 있다는 사실을 로그로 알린다(주소는 남기지 않음).
+    assert fake.sender_fetches[-1] == b"16"  # 아는 메일은 다시 읽지 않는다
+    assert snapshot.unread_by_account == {"daou": 2}
+    # 읽음 처리된 메일의 기억은 버린다(기억이 끝없이 커지지 않게).
+    assert b"11" not in collector._sender_verdicts["daou"][1]
+
+
+def test_mail_collector_forgets_senders_when_uidvalidity_changes() -> None:
+    fake = SenderImap(_mixed_senders())
+    collector = _daou_collector(fake, ("yec95.com",))
+    collector.collect()
+
+    # 서버가 번호 체계를 새로 매기면 같은 UID가 다른 메일일 수 있다 → 전부 다시 읽는다.
+    fake.validity = b"8"
+    fake.senders[b"12"] = "Now External <g@partner.test>"
+    snapshot = collector.collect()
+
+    assert fake.sender_fetches[-1] == b"11,12,13,14,15"
     assert snapshot.unread_by_account == {"daou": 4}
-    assert "2건" in caplog.text
-    assert "yec95.com" not in caplog.text
+
+
+def test_mail_collector_fails_account_when_sender_cannot_be_checked() -> None:
+    # 응답에서 빠진 메일은 사내인지 알 수 없다: 부분 개수를 내지 않고 계정 실패로 알린다.
+    fake = SenderImap(_mixed_senders())
+    fake.drop_from_fetch = {b"13"}
+
+    snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+
+    assert snapshot.stale is True
+    assert snapshot.unread_by_account == {"daou": 0}
+    assert snapshot.items == []
 
 
 def test_mail_collector_without_exclusion_keeps_plain_unseen_search() -> None:
-    fake = SenderImap({b"1": "사내 <b@yec95.com>"}, b"1")
+    fake = FakeImap()
 
     snapshot = _daou_collector(fake, ()).collect()
 
-    assert fake.criteria == ("UNSEEN",)
-    assert len(snapshot.items) == 1
+    assert snapshot.unread_by_account == {"daou": 2}
+    assert len(snapshot.items) == 2
 
 
 def test_daou_excluded_sender_domains_are_normalized() -> None:
