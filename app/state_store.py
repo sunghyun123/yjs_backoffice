@@ -75,6 +75,23 @@ class DashboardStateStore:
                 output_tokens INTEGER,
                 elapsed_ms    INTEGER
             );
+
+            -- 직원별 오늘 한 일 AI 요약: (KST 날짜, 회원 번호)마다 한 행. calls는 그 사람의 그날 AI 호출 횟수.
+            CREATE TABLE IF NOT EXISTS worklog_summary (
+                day           TEXT NOT NULL,
+                member_no     INTEGER NOT NULL,
+                fingerprint   TEXT NOT NULL DEFAULT '',
+                text          TEXT,
+                generated_at  TEXT,
+                attempted_at  TEXT,
+                calls         INTEGER NOT NULL DEFAULT 0,
+                error_type    TEXT,
+                model         TEXT,
+                input_tokens  INTEGER,
+                output_tokens INTEGER,
+                elapsed_ms    INTEGER,
+                PRIMARY KEY (day, member_no)
+            );
             """
         )
         setting_columns = {
@@ -236,6 +253,28 @@ class DashboardStateStore:
             # 30일보다 오래된 브리핑은 남길 이유가 없다(일정 제목이 저장소에 쌓이지 않게).
             cutoff = (day - timedelta(days=30)).isoformat()
             self._connection.execute("DELETE FROM briefing_day WHERE day < ?", (cutoff,))
+            self._connection.commit()
+
+    def get_worklog_summaries(self, day: date) -> dict[int, dict[str, object]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM worklog_summary WHERE day = ?", (day.isoformat(),)
+            ).fetchall()
+        return {int(row["member_no"]): dict(row) for row in rows}
+
+    def save_worklog_summary(self, day: date, member_no: int, values: dict[str, object]) -> None:
+        columns = ["day", "member_no", *values]
+        placeholders = ", ".join("?" for _ in columns)
+        updates = ", ".join(f"{name} = excluded.{name}" for name in values)
+        with self._lock:
+            self._connection.execute(
+                f"INSERT INTO worklog_summary({', '.join(columns)}) VALUES({placeholders}) "
+                f"ON CONFLICT(day, member_no) DO UPDATE SET {updates}",
+                (day.isoformat(), member_no, *values.values()),
+            )
+            # 요약은 '오늘' 화면용이다. 7일 넘게 남길 이유가 없다(업무 요약이 저장소에 쌓이지 않게).
+            cutoff = (day - timedelta(days=7)).isoformat()
+            self._connection.execute("DELETE FROM worklog_summary WHERE day < ?", (cutoff,))
             self._connection.commit()
 
     def backup_if_due(self, *, force: bool = False) -> Path | None:

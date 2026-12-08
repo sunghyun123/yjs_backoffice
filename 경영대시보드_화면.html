@@ -6,7 +6,7 @@
 <title>경영 대시보드</title>
 <style>
   /* 승인 목업 v3(경영대시보드_예시화면_v3.html) 배치에 실데이터를 연결한 서비스 화면.
-     v2의 Google 탭은 '오늘 일정' 서랍으로, 씽크와이즈 탭은 '프로젝트 현황' 서랍으로 옮겼다. */
+     v2의 Google 탭은 '오늘 일정' 서랍으로, 씽크와이즈 탭('프로젝트 현황')은 2026-12-08 화면에서 뺐다. */
   :root {
     --page: #f3f6fa; --surface: #ffffff; --surface-subtle: #f7f9fc;
     --text: #172033; --text-soft: #5c667a; --text-faint: #7d879a;
@@ -103,6 +103,7 @@
   button.card:hover, button.card:focus-visible { border-color: var(--blue); outline: none; }
   .card.is-placeholder { border-style: dashed; box-shadow: none; background: var(--surface-subtle); }
   .card.span-2 { grid-column: span 2; }
+  .card.span-3 { grid-column: 1 / -1; }
   .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .card-head h2 { margin: 0; font-size: 16px; }
   .card-head .meta { color: var(--text-faint); font-size: 12px; }
@@ -135,7 +136,6 @@
     position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto;
     padding: 22px 24px 32px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow);
   }
-  .drawer.is-wide { width: min(900px, 100%); }
   .drawer h2 { margin: 0 0 4px; padding-right: 70px; font-size: 20px; }
   .drawer h3 { margin: 22px 0 6px; font-size: 15px; color: var(--navy); }
   .drawer .sub { margin: 0 0 12px; color: var(--text-soft); font-size: 13px; }
@@ -167,59 +167,21 @@
   .todo-delete { border: 0; background: none; color: var(--text-faint); cursor: pointer; }
   .todo-delete:hover { color: var(--red); }
 
-  .kpi-line { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
-  .project-alert { display: flex; align-items: center; gap: 12px; }
-  .project-alert .main { flex: 1; min-width: 0; }
+  .criteria { margin-top: 18px; color: var(--text-soft); font-size: 13px; }
   .item-meta { color: var(--text-faint); font-size: 12px; }
-  .status-select { padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); font-size: 13px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-  .filter { padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); cursor: pointer; font-size: 13px; }
-  .filter[aria-pressed="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
-  .search { width: 100%; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); margin-bottom: 8px; }
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
-  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; }
-  th { color: var(--text-faint); background: var(--surface-subtle); font-size: 12px; font-weight: 750; }
-  .empty-message { padding: 14px 0; color: var(--text-faint); font-size: 13px; text-align: center; }
-  .state { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 750; }
-  .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .state-active { color: var(--green); background: var(--green-soft); }
-  .state-slow { color: var(--amber); background: var(--amber-soft); }
-  .state-idle { color: var(--orange); background: var(--orange-soft); }
-  .state-dormant { color: var(--text-soft); background: var(--surface-subtle); }
-  .state-running { color: var(--cyan); background: var(--cyan-soft); }
-  .state-done { color: var(--blue); background: var(--blue-soft); }
-  .state-hold { color: var(--purple); background: var(--purple-soft); }
-  .action-label { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
-  .action-add { background: var(--green-soft); color: var(--green); }
-  .action-edit { background: var(--blue-soft); color: var(--blue); }
-  .action-link { background: var(--orange-soft); color: var(--orange); }
-  .action-move { background: var(--surface-subtle); color: var(--text-soft); }
-  .people { display: flex; flex-wrap: wrap; gap: 6px; }
-  .person { padding: 3px 9px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--line); font-size: 13px; }
   .work-list .k { width: 72px; color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .work-list li.is-none .k, .work-list li.is-none .v { color: var(--text-faint); font-weight: 400; }
   .work-person { margin-top: 16px; }
   .work-person h3 { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 4px; }
   .work-person h3 span { color: var(--text-soft); font-size: 13px; font-weight: 600; }
-  .criteria { margin-top: 18px; color: var(--text-soft); font-size: 13px; }
+  .work-list .v .count, .work-summary .count { color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+  .work-list .v .wait, .work-summary .wait { color: var(--text-faint); }
+  .work-summary { margin: 0 0 6px; }
 
-  .settings-dialog { width: min(460px, calc(100% - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); }
-  .settings-dialog::backdrop { background: rgba(15, 23, 42, 0.48); }
-  .settings-form { padding: 24px; }
-  .settings-form h2 { margin: 0; color: var(--navy); font-size: 20px; }
-  .settings-form > p { margin: 7px 0 20px; color: var(--text-soft); font-size: 13px; }
-  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .settings-field { display: grid; gap: 6px; color: var(--text-soft); font-size: 13px; font-weight: 700; }
-  .settings-field input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
-  .settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-  .settings-actions button { padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 750; }
-  .settings-cancel { color: var(--text-soft); background: var(--surface); border: 1px solid var(--line); }
-  .settings-save { color: #fff; background: var(--blue); border: 1px solid var(--blue); }
 
   @media (max-width: 1000px) {
     .grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
-    .card.span-2 { grid-column: auto; }
+    .card.span-2, .card.span-3 { grid-column: auto; }
     .topbar { flex-wrap: wrap; }
   }
 </style>
@@ -236,7 +198,6 @@
     </div>
     <div class="sync tabular">
       <span>메일 <strong id="mailUpdated">—</strong></span>
-      <span>씽크와이즈 <strong id="thinkwiseUpdated">—</strong></span>
       <span>Google <strong id="googleUpdated">—</strong></span>
     </div>
   </header>
@@ -273,21 +234,14 @@
     </div>
 
     <!-- 요구 5: 직원별 오늘 한 일 (세션 5·6) -->
-    <!-- 웹버전 서버가 보낸 집계(/api/worklog). 가지 제목·본문은 받지도 보이지도 않는다(대표이사 결정 전) -->
-    <button type="button" class="card span-2" data-detail="worklog" id="worklogCard">
+    <!-- 웹버전 서버가 보낸 집계(/api/worklog). 사람마다 AI 한 줄 요약 + 건수. 가지 제목 자체는 응답에 없다 -->
+    <button type="button" class="card span-3" data-detail="worklog" id="worklogCard">
       <div class="card-head"><h2>직원별 오늘 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
       <div class="big" id="worklogBig"><strong class="tabular" id="worklogCount">…</strong><span id="worklogBigNote">불러오는 중</span></div>
       <ul class="list work-list" id="worklogCardList"></ul>
       <span class="card-foot">사람별 상세 ›</span>
     </button>
 
-    <!-- 씽크와이즈 프로젝트 현황 -->
-    <button type="button" class="card" data-detail="projects" id="projectsCard">
-      <div class="card-head"><h2>프로젝트 현황</h2><span class="meta">씽크와이즈</span></div>
-      <div class="big" id="projectsBig"><strong class="tabular" id="projectsAttention">…</strong><span id="projectsBigNote">불러오는 중</span></div>
-      <ul class="list" id="projectsCardList"></ul>
-      <span class="card-foot">전체 프로젝트 ›</span>
-    </button>
   </section>
 </main>
 
@@ -318,19 +272,23 @@
     <p class="status-line" id="todoStatus" role="status" aria-live="polite">완료하면 목록에서 자동으로 정리됩니다.</p>
   </section>
 
-  <!-- 직원별 오늘 한 일 서랍: 건수·맵 이름·시각만 -->
+  <!-- 직원별 오늘 한 일 서랍: AI 요약 한 줄 + 건수·맵 이름·시각 -->
   <section data-section="worklog" hidden>
     <h2>직원별 오늘 한 일</h2>
     <p class="sub" id="worklogSub">씽크와이즈 웹버전 기준</p>
     <div id="worklogPeople"></div>
     <h3>오늘 기록 없음 <span class="tabular" id="worklogNoneCount"></span></h3>
     <p class="status-line" id="worklogNone"></p>
+    <p class="status-line" id="worklogTrace"></p>
     <details class="criteria"><summary>어떻게 세나</summary>
       <p>씽크와이즈 <strong>웹버전</strong>의 가지 변경 기록만 봅니다(설치형 씽크와이즈로 일한 것은 잡히지 않습니다).
         '가지 N건'은 <strong>혼자 만든 새 가지</strong>와 <strong>제목을 고친 가지</strong>만 셉니다.
         붙여넣기·이동·삭제는 기록에 원래 작성자 이름이 남아 누가 했는지 알 수 없어 세지 않습니다.
         같은 사람이 1분 안에 20행 이상 바꾼 것은 '대량 정리 1회'로 따로 적고, 그 사람이 했는지는 추정입니다.
-        오늘 = 한국 시간 00:00부터 지금까지.</p></details>
+        오늘 = 한국 시간 00:00부터 지금까지.
+        한 줄 요약은 <strong>센 가지의 제목만</strong> AI(Anthropic)에 보내 만듭니다(이름·맵 이름은 보내지 않음).
+        같은 사람은 30분에 한 번까지만 다시 만들므로, 그 사이 생긴 가지는 '요약 이후 변경 있음'으로 표시됩니다.
+        명단에 있는 직원 이름으로 시작하는 맵만 셉니다.</p></details>
   </section>
 
   <!-- 메일 서랍 -->
@@ -341,67 +299,8 @@
     <p class="status-line">제목을 누르면 해당 계정의 받은편지함을 엽니다. <a id="mailboxLink" hidden>받은편지함 열기 →</a></p>
   </section>
 
-  <!-- 프로젝트 서랍 = v2 씽크와이즈 탭 -->
-  <section data-section="projects" hidden>
-    <h2>프로젝트 현황</h2>
-    <p class="sub" id="projectsSub">씽크와이즈</p>
-    <div class="kpi-line" id="projectStatusSummary"></div>
-
-    <h3>먼저 확인할 프로젝트 <span class="tabular" id="idleProjectCount"></span></h3>
-    <ul class="rows" id="idleProjectList"></ul>
-
-    <h3>전체 프로젝트</h3>
-    <div class="filters" aria-label="프로젝트 상태 필터">
-      <button type="button" class="filter" data-filter="current" aria-pressed="true">현재 보기</button>
-      <button type="button" class="filter" data-filter="all" aria-pressed="false">전체</button>
-      <button type="button" class="filter" data-filter="active" aria-pressed="false">활발</button>
-      <button type="button" class="filter" data-filter="slowing" aria-pressed="false">둔화</button>
-      <button type="button" class="filter" data-filter="idle" aria-pressed="false">정체</button>
-      <button type="button" class="filter" data-filter="dormant" aria-pressed="false">오래 멈춤</button>
-      <button type="button" class="filter" data-filter="running" aria-pressed="false">진행</button>
-      <button type="button" class="filter" data-filter="done" aria-pressed="false">완료</button>
-      <button type="button" class="filter" data-filter="hold" aria-pressed="false">보류</button>
-    </div>
-    <label><span class="sr-only">프로젝트 검색</span>
-      <input id="projectSearch" class="search" type="search" placeholder="프로젝트명 또는 개설자 검색"></label>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>프로젝트</th><th>현재 상태</th><th>개설자</th><th>최종 수정</th><th>상태 변경</th></tr></thead>
-        <tbody id="projectRows"></tbody>
-      </table>
-      <div id="emptyMessage" class="empty-message">조건에 맞는 프로젝트가 없습니다.</div>
-    </div>
-    <p class="status-line">오래 멈춤은 기본으로 접어두며, 검색하면 숨은 프로젝트도 함께 찾습니다. <a id="showAllProjects" href="#">전체 목록 펼치기 →</a></p>
-
-    <h3>씽크와이즈 오늘 변경</h3>
-    <p class="status-line" id="recentEditStatus"></p>
-    <ul class="rows" id="recentEditList"></ul>
-
-    <h3>씽크와이즈 최근 활동</h3>
-    <p class="status-line" id="onlineSummary"></p>
-    <div class="people" id="onlinePeople"></div>
-
-    <details class="criteria"><summary>분류 기준 보기</summary><p id="criteriaText"></p></details>
-    <p><button type="button" class="plain-button" id="settingsButton">분류 기준 설정</button></p>
-  </section>
 </aside>
 
-<dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
-  <form class="settings-form" id="settingsForm">
-    <h2 id="settingsTitle">분류 기준 설정</h2>
-    <p>마지막 수정일로부터 지난 날짜로 자동 분류합니다.</p>
-    <div class="settings-grid">
-      <label class="settings-field">활발 기준(일 이내)<input id="activeDays" name="active_days" type="number" min="0" required></label>
-      <label class="settings-field">정체 시작(일)<input id="idleDays" name="idle_days" type="number" min="1" required></label>
-      <label class="settings-field">오래 멈춤 시작(일)<input id="dormantDays" name="dormant_days" type="number" min="2" required></label>
-      <label class="settings-field">최근 활동 판정(분)<input id="onlineMinutes" name="online_minutes" type="number" min="1" max="1440" required></label>
-    </div>
-    <div class="settings-actions">
-      <button type="button" class="settings-cancel" id="settingsCancel">취소</button>
-      <button type="submit" class="settings-save">저장</button>
-    </div>
-  </form>
-</dialog>
 
 <script>
   (() => {
@@ -409,36 +308,15 @@
     const KST = 'Asia/Seoul';
     const isFile = window.location.protocol === 'file:';
     const googleCallbackResult = new URLSearchParams(window.location.search).get('google');
-    const filters = [...document.querySelectorAll('.filter')];
-    const search = document.getElementById('projectSearch');
-    const empty = document.getElementById('emptyMessage');
     const drawer = document.getElementById('drawer');
     const backdrop = document.getElementById('backdrop');
-    const settingsDialog = document.getElementById('settingsDialog');
-    let activeFilter = 'current';
     let lastTrigger = null;
     let todoItems = [];
     const pendingTodoDeletes = new Set();
     // API 연결 자체가 끊겼을 때도 '마지막 성공 시각'을 말할 수 있게 직전 응답을 들고 있는다.
     let lastDashboard = null;
-    let lastHealth = null;
     let lastGoogle = null;
 
-    const statusMeta = {
-      active:  { label: '활발', className: 'state-active' },
-      slowing: { label: '둔화', className: 'state-slow' },
-      idle:    { label: '정체', className: 'state-idle' },
-      dormant: { label: '오래 멈춤', className: 'state-dormant' },
-      running: { label: '진행', className: 'state-running' },
-      done:    { label: '완료', className: 'state-done' },
-      hold:    { label: '보류', className: 'state-hold' }
-    };
-    const statusOrder = ['active', 'slowing', 'idle', 'dormant', 'running', 'done', 'hold'];
-    const actionMeta = {
-      ADD: ['추가', 'action-add'], EDIT: ['수정', 'action-edit'],
-      DEL: ['삭제', 'action-link'], MOVE: ['이동', 'action-move'],
-      PASTE: ['붙여넣기', 'action-add'], LINK: ['연결', 'action-link']
-    };
     const accountMeta = {
       daou: ['다우', 'daou'], naver: ['네이버', 'naver'], gmail: ['Gmail', 'gmail'], gmail_work: ['Gmail', 'gmail']
     };
@@ -869,219 +747,9 @@
       if (firstMailbox) { mailboxLink.href = firstMailbox; mailboxLink.target = '_blank'; mailboxLink.rel = 'noopener noreferrer'; }
     }
 
-    // ── 프로젝트 현황 (씽크와이즈) ────────────────────────────
-    function makeStatusSelect(project) {
-      const select = el('select', 'status-select');
-      select.setAttribute('aria-label', `${project.title} 상태`);
-      [['', '자동 유지'], ['running', '진행'], ['done', '완료'], ['hold', '보류']].forEach(([value, label]) => {
-        const option = el('option', '', label);
-        option.value = value;
-        select.append(option);
-      });
-      select.value = project.mark || '';
-      select.addEventListener('change', async () => {
-        const previous = project.mark || '';
-        select.disabled = true;
-        try {
-          const options = { method: select.value ? 'PUT' : 'DELETE', headers: {} };
-          if (select.value) {
-            options.headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify({ mark: select.value, memo: '' });
-          }
-          const response = await fetch(`/api/project/${encodeURIComponent(project.hashfname)}/mark`, options);
-          if (!response.ok) throw new Error('status update failed');
-          await loadDashboard();
-        } catch (_error) {
-          select.value = previous;
-          window.alert('상태를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-        } finally {
-          select.disabled = false;
-        }
-      });
-      return select;
-    }
-
-    function thinkwiseLastSuccess(health) {
-      return health?.workers?.thinkwise?.last_success_at || null;
-    }
-
-    function renderProjects(data, health, settings, unreachable = false) {
-      const lastSuccess = thinkwiseLastSuccess(health);
-      // generated_at은 서버를 막 켰을 때 아직 성공한 적이 없어도 채워져 있어 '마지막 성공'으로 쓰지 않는다.
-      const neverSucceeded = !lastSuccess;
-      const loading = !unreachable && neverSucceeded && health?.workers?.thinkwise?.running;
-      const failed = unreachable || Boolean(data.stale);
-      const kpi = data.kpi || {};
-      const idleProjects = data.idle_projects || [];
-      const total = Number(kpi.total_projects || 0);
-
-      if (loading) setBig('projects', 'waiting', '불러오는 중', '씽크와이즈 첫 갱신 대기');
-      else if (failed) setBig('projects', 'failed', '불러오지 못함', lastSuccessText(lastSuccess));
-      else setBig('projects', 'ok', idleProjects.length, `건 먼저 확인 · 전체 ${total}건`);
-      setText('thinkwiseUpdated', failed ? '실패' : timeText(lastSuccess));
-      document.getElementById('thinkwiseUpdated').classList.toggle('is-failed', failed && !loading);
-
-      const hasData = !neverSucceeded;
-      const cardRows = hasData ? idleProjects.map((project) =>
-        cardRow(el('span', 'tag warn', '정체'), `${project.title} — ${project.idle_days}일째 변경 없음`)
-      ) : [];
-      if (hasData) {
-        const moving = Number(kpi.active || 0) + Number(kpi.slowing || 0) + Number(kpi.running || 0);
-        cardRows.splice(3, 0, cardRow('진행', `${moving}건 움직이는 중 · 완료 ${Number(kpi.done || 0)}건`));
-      }
-      if (failed && hasData) cardRows.unshift(noteRow(`${timeText(lastSuccess)} 기준 마지막 자료`));
-      fillList('projectsCardList', cardRows, { stale: failed, limit: failed ? 5 : 4 });
-
-      const sub = document.getElementById('projectsSub');
-      sub.classList.toggle('is-failed', failed && !loading);
-      sub.textContent = loading ? '씽크와이즈 데이터를 불러오는 중입니다.'
-        : failed ? `불러오지 못함 · ${lastSuccessText(lastSuccess)} · 아래는 그때 자료`
-        : `씽크와이즈 · 전체 ${total}건 · ${timeText(lastSuccess)} 갱신 · 수동 표시가 자동 분류보다 우선`;
-      if (!hasData) return;
-
-      const summary = document.getElementById('projectStatusSummary');
-      summary.replaceChildren(...statusOrder.filter((status) => Number(kpi[status] || 0)).map((status) =>
-        el('span', `state ${statusMeta[status].className}`, `${statusMeta[status].label} ${kpi[status]}`)
-      ));
-      filters.forEach((button) => {
-        const status = button.dataset.filter;
-        const label = status === 'current' ? '현재 보기' : status === 'all' ? '전체' : statusMeta[status].label;
-        const count = status === 'current' ? total - Number(kpi.dormant || 0)
-          : status === 'all' ? total : Number(kpi[status] || 0);
-        button.textContent = `${label} ${count}`;
-      });
-
-      setText('idleProjectCount', `${idleProjects.length}건`);
-      replaceRows('idleProjectList', idleProjects.map((project) => {
-        const row = el('li', 'project-alert');
-        const main = el('div', 'main');
-        main.append(el('div', '', project.title),
-          el('div', 'item-meta', `${project.creator || '개설자 미확인'} · 참여 ${project.members}명 · ${dateText(project.last_touch)} 최종 수정 · ${project.idle_days}일째 정체`));
-        row.append(main, makeStatusSelect(project));
-        return row;
-      }), '현재 정체된 프로젝트가 없습니다.');
-
-      renderProjectRows(data.projects || []);
-      renderRecentEdits(data.recent_edits || [], health);
-      renderOnline(kpi, data.online_users || [], Number(settings?.online_minutes || 15));
-      if (settings) renderCriteria(settings);
-    }
-
-    function renderProjectRows(projects) {
-      const body = document.getElementById('projectRows');
-      body.replaceChildren(...projects.map((project) => {
-        const row = el('tr');
-        row.dataset.status = project.current_status;
-        row.dataset.search = `${project.title} ${project.creator || ''}`.toLocaleLowerCase('ko-KR');
-        const titleCell = el('td'); titleCell.append(el('strong', '', project.title));
-        const statusCell = el('td');
-        const meta = statusMeta[project.current_status] || statusMeta.dormant;
-        statusCell.append(el('span', `state ${meta.className}`, meta.label));
-        const touched = el('td', 'tabular', project.idle_days === 0 ? `오늘 ${timeText(project.last_touch)}` : dateText(project.last_touch));
-        const action = el('td'); action.append(makeStatusSelect(project));
-        row.append(titleCell, statusCell, el('td', '', project.creator || '미확인'), touched, action);
-        return row;
-      }));
-      updateRows();
-    }
-
-    function renderRecentEdits(items, health) {
-      const worker = health?.workers?.recent_edits;
-      const failed = Boolean(worker?.last_error_at && (!worker.last_success_at || worker.last_error_at > worker.last_success_at));
-      const status = document.getElementById('recentEditStatus');
-      status.className = `status-line${failed ? ' is-error' : ''}`;
-      status.textContent = failed ? `불러오지 못함 · ${lastSuccessText(worker.last_success_at)}` : '오늘(KST) 변경 · 최신순 6건';
-      replaceRows('recentEditList', items.slice(0, 6).map((item) => {
-        const [label, className] = actionMeta[item.gubun] || [item.gubun, 'action-move'];
-        const box = el('div');
-        const head = el('div');
-        head.append(el('span', `action-label ${className}`, label), document.createTextNode(` ${item.detail}`));
-        box.append(head, el('div', 'item-meta', `${item.who} · ${item.project || '프로젝트 미확인'}`));
-        return drawerRow(timeText(item.at), box);
-      }), '오늘 변경 기록이 없습니다.');
-    }
-
-    function renderOnline(kpi, users, onlineMinutes) {
-      setText('onlineSummary', `최근 ${onlineMinutes}분 이내 활동 · 최근 30일 사용자 ${kpi.active_users_30d}명 중 ${kpi.online_now}명`);
-      const people = document.getElementById('onlinePeople');
-      people.replaceChildren(...users.map((user) =>
-        el('span', 'person', `${user.name} · ${user.project || '프로젝트 미확인'} · ${timeText(user.at)}`)
-      ));
-      if (!users.length) people.append(el('span', 'person', '최근 활동 사용자가 없습니다.'));
-    }
-
-    function renderCriteria(settings) {
-      const active = Number(settings.active_days);
-      const idle = Number(settings.idle_days);
-      const dormant = Number(settings.dormant_days);
-      setText('criteriaText', `마지막 수정일 기준으로 활발 ${active}일 이내, 둔화 ${active + 1}~${idle - 1}일, 정체 ${idle}~${dormant - 1}일, 오래 멈춤 ${dormant}일 이상으로 계산합니다. 완료·진행·보류 표시가 있으면 현재 상태에 우선 적용하며, 표시를 취소하면 자동 분류로 돌아갑니다.`);
-    }
-
-    function updateRows() {
-      const query = search.value.trim().toLocaleLowerCase('ko-KR');
-      let visible = 0;
-      [...document.querySelectorAll('#projectRows tr')].forEach((row) => {
-        const matchesFilter = activeFilter === 'all' || (
-          activeFilter === 'current'
-            ? row.dataset.status !== 'dormant' || Boolean(query)
-            : row.dataset.status === activeFilter
-        );
-        const matchesQuery = !query || row.dataset.search.includes(query);
-        row.hidden = !(matchesFilter && matchesQuery);
-        if (!row.hidden) visible += 1;
-      });
-      empty.style.display = visible ? 'none' : 'block';
-    }
-    filters.forEach((button) => {
-      button.addEventListener('click', () => {
-        activeFilter = button.dataset.filter;
-        filters.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
-        updateRows();
-      });
-    });
-    search.addEventListener('input', updateRows);
-    document.getElementById('showAllProjects').addEventListener('click', (event) => {
-      event.preventDefault();
-      filters.find((button) => button.dataset.filter === 'all')?.click();
-    });
-
-    // ── 분류 기준 설정 ───────────────────────────────────────
-    document.getElementById('settingsButton').addEventListener('click', async () => {
-      try {
-        const response = await fetch('/api/settings', { cache: 'no-store' });
-        if (!response.ok) throw new Error('settings unavailable');
-        const settings = await response.json();
-        document.getElementById('activeDays').value = settings.active_days;
-        document.getElementById('idleDays').value = settings.idle_days;
-        document.getElementById('dormantDays').value = settings.dormant_days;
-        document.getElementById('onlineMinutes').value = settings.online_minutes;
-        settingsDialog.showModal();
-      } catch (_error) {
-        window.alert('설정을 불러오지 못했습니다.');
-      }
-    });
-    document.getElementById('settingsCancel').addEventListener('click', () => settingsDialog.close());
-    document.getElementById('settingsForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const payload = {
-        active_days: Number(document.getElementById('activeDays').value),
-        idle_days: Number(document.getElementById('idleDays').value),
-        dormant_days: Number(document.getElementById('dormantDays').value),
-        online_minutes: Number(document.getElementById('onlineMinutes').value)
-      };
-      try {
-        const response = await fetch('/api/settings', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-        });
-        if (!response.ok) throw new Error('settings update failed');
-        settingsDialog.close();
-        await loadDashboard();
-      } catch (_error) {
-        window.alert('기준일은 활발 < 정체 < 오래 멈춤 순서로 입력해 주세요.');
-      }
-    });
-
-    // ── 대시보드 API (씽크와이즈·메일) ─────────────────────────
+    // 프로젝트 현황 카드는 2026-12-08 사용자 요청으로 화면에서 뺐다(설치형 기준이라 안 봄).
+    // 서버 수집·/api/dashboard의 프로젝트 필드는 그대로 두었다 — 되살릴 땐 git 이력(05f2df8)에서 가져온다.
+    // ── 대시보드 API (메일) ─────────────────────────
     function renderNotice(text, className) {
       const notice = document.getElementById('dataNotice');
       notice.className = `data-notice ${className}`;
@@ -1091,18 +759,15 @@
     async function loadDashboard() {
       if (isFile) return;
       try {
-        const [dashboardResponse, healthResponse, settingsResponse] = await Promise.all([
+        const [dashboardResponse, healthResponse] = await Promise.all([
           fetch('/api/dashboard', { cache: 'no-store' }),
-          fetch('/api/health', { cache: 'no-store' }),
-          fetch('/api/settings', { cache: 'no-store' })
+          fetch('/api/health', { cache: 'no-store' })
         ]);
-        if (!dashboardResponse.ok || !healthResponse.ok || !settingsResponse.ok) throw new Error('dashboard unavailable');
-        const [dashboard, health, settings] = await Promise.all([dashboardResponse.json(), healthResponse.json(), settingsResponse.json()]);
+        if (!dashboardResponse.ok || !healthResponse.ok) throw new Error('dashboard unavailable');
+        const [dashboard, health] = await Promise.all([dashboardResponse.json(), healthResponse.json()]);
         lastDashboard = dashboard;
-        lastHealth = health;
-        renderProjects(dashboard, health, settings);
         renderMail(dashboard.mail || {});
-        const degraded = dashboard.stale || health.status !== 'ok';
+        const degraded = Boolean(dashboard.mail?.stale || dashboard.mail?.error);
         renderNotice(
           degraded ? '일부 데이터를 불러오지 못했습니다. 해당 카드에 마지막 성공 시각을 표시합니다.'
             : health.demo_mode ? '개발 모드 · API에 연결된 가상 데이터입니다.'
@@ -1111,7 +776,6 @@
         );
       } catch (_error) {
         renderNotice('대시보드 서버에 연결하지 못했습니다. 카드에 마지막 성공 시각을 표시합니다.', 'is-stale');
-        renderProjects(lastDashboard || {}, lastHealth, null, true);
         renderMail(lastDashboard?.mail || {}, true);
       } finally {
         document.querySelector('main.dashboard').setAttribute('aria-busy', 'false');
@@ -1127,6 +791,27 @@
       if (s.new) parts.push(`새 가지 ${s.new}`);
       if (s.edited) parts.push(`제목 수정 ${s.edited}`);
       return [span, `${s.map_name} · ${parts.join(' · ')}`];
+    }
+    function countText(p) {
+      const parts = [`가지 ${p.branches}건`];
+      if (p.bulk_runs) parts.push(`대량 정리 ${p.bulk_runs}회`);
+      return parts.join(' · ');
+    }
+    // 요약 한 줄(없으면 규칙 문장) + 건수. 요약이 없다고 사람을 빼지 않는다.
+    function summaryNode(p) {
+      const box = el('span');
+      if (p.summary_state === 'ok' && p.summary) {
+        box.append(p.summary);
+        if (p.summary_outdated) box.append(el('span', 'wait', ' (요약 이후 변경 있음)'));
+        box.append(el('span', 'count', ` · ${countText(p)}`));
+      } else if (p.summary_state === 'pending') {
+        box.append(el('span', 'wait', '요약 만드는 중 · '), p.line);
+      } else if (p.summary_state === 'failed') {
+        box.append(el('span', 'wait', '요약 실패 · '), p.line);
+      } else {
+        box.append(p.line);   // 규칙 문장에 건수가 이미 들어 있다
+      }
+      return box;
     }
     function renderWorklog(data, unreachable = false) {
       const status = unreachable ? 'failed' : data.status;
@@ -1144,7 +829,11 @@
         setBig('worklog', 'failed', '불러오지 못함', lastSuccessText(data.last_success_at));
       } else {
         setBig('worklog', 'ok', `${people.length}명`, `기록 있음 · 기록 없음 ${none.length}명 (웹버전 기준)`);
-        people.forEach((p) => rows.push(cardRow(p.name, p.line)));
+        people.forEach((p) => {
+          const row = cardRow(p.name, '');
+          row.lastElementChild.replaceChildren(summaryNode(p));
+          rows.push(row);
+        });
         // 기록 없는 직원도 빼지 않는다. 카드에서는 한 줄로 묶고 이름 전체는 서랍에 둔다.
         if (none.length) rows.push(cardRow(`${none.length}명`, `오늘 기록 없음(웹버전 기준) · ${none.join(', ')}`, 'is-none'));
         if (!rows.length) rows.push(noteRow('회원 목록이 비어 있습니다.'));
@@ -1162,14 +851,22 @@
       box.replaceChildren(...(status === 'ok' ? people : []).map((p) => {
         const wrap = el('div', 'work-person');
         const head = el('h3', '', p.name);
-        head.append(el('span', 'tabular', p.line));
+        head.append(el('span', 'tabular', countText(p)));
+        const summary = el('p', 'work-summary');
+        summary.append(summaryNode(p));
+        summary.querySelector('.count')?.remove();
         const list = el('ul', 'rows');
         list.replaceChildren(...p.sessions.map((s) => { const [t, main] = sessionText(s); return drawerRow(t, main); }));
-        wrap.append(head, list);
+        wrap.append(head, summary, list);
         return wrap;
       }));
       setText('worklogNoneCount', status === 'ok' ? `${none.length}명` : '');
       setText('worklogNone', status === 'ok' ? (none.join(', ') || '없음') : '—');
+      // 흔적: 명단 밖 맵은 세지 않았다는 것과, 명단 이름이 회원 목록에 없다는 것(오타·개명)을 숨기지 않는다.
+      const trace = [];
+      if (status === 'ok' && data.excluded_maps) trace.push(`명단 밖 맵 ${data.excluded_maps}곳 ${data.excluded_rows}행은 세지 않음`);
+      if (status === 'ok' && (data.roster_unmatched || []).length) trace.push(`명단에 있으나 웹버전 회원에서 못 찾음: ${data.roster_unmatched.join(', ')}`);
+      setText('worklogTrace', trace.join(' · '));
     }
     async function loadWorklog() {
       try {
@@ -1187,7 +884,6 @@
       drawer.querySelectorAll('[data-section]').forEach((section) => {
         section.hidden = section.dataset.section !== key;
       });
-      drawer.classList.toggle('is-wide', key === 'projects');
       drawer.scrollTop = 0;
       lastTrigger = trigger;
       drawer.hidden = false;
@@ -1205,8 +901,7 @@
     document.getElementById('drawerClose').addEventListener('click', closeDetail);
     backdrop.addEventListener('click', closeDetail);
     document.addEventListener('keydown', (event) => {
-      // 설정 창이 열려 있으면 Esc는 설정 창만 닫는다.
-      if (event.key === 'Escape' && !drawer.hidden && !settingsDialog.open) closeDetail();
+      if (event.key === 'Escape' && !drawer.hidden) closeDetail();
     });
 
     function renderToday() {

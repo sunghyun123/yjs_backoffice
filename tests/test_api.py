@@ -74,7 +74,6 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     assert 'role="tablist"' not in text
     assert 'data-detail="calendar"' in text
     assert 'data-detail="mail"' in text
-    assert 'data-detail="projects"' in text
     assert 'data-detail="worklog"' in text
     assert 'id="drawer"' in text
     assert text.count("준비 중") >= 3
@@ -87,17 +86,16 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     # 실패는 0이 아니라 '불러오지 못함 · 마지막 성공'
     assert "'불러오지 못함'" in text
     assert "마지막 성공" in text
-    assert "workers?.thinkwise?.last_success_at" in text
     # 오늘 = KST 달력으로 거른다(서버 dday를 쓰지 않음)
     assert "timeZone: KST" in text
     assert "T00:00:00+09:00" in text
     assert "eventOverlapsDay(event, todayKey)" in text
     # v2 기능은 서랍으로 옮겨 유지
-    for marker in ('id="todoInput"', 'id="driveList"', 'id="googleConnectLink"', 'id="projectRows"',
-                   'id="settingsButton"', 'id="mailboxLink"', 'id="showAllProjects"',
-                   'data-filter="current" aria-pressed="true"'):
+    for marker in ('id="todoInput"', 'id="driveList"', 'id="googleConnectLink"', 'id="mailboxLink"'):
         assert marker in text
-    assert "row.dataset.status !== 'dormant' || Boolean(query)" in text
+    # 프로젝트 현황은 2026-12-08 사용자 요청으로 화면에서 뺐다(서버 수집은 유지)
+    for removed in ('id="projectsCard"', 'data-detail="projects"', 'id="thinkwiseUpdated"', 'renderProjects('):
+        assert removed not in text
     assert "(mail.items || []).slice(0, 10)" in text
 
 

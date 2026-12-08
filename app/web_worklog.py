@@ -1,7 +1,10 @@
 """직원별 오늘 한 일(요구 5) — 웹버전 서버가 내보낸 가지 변경 메타데이터를 사람별로 센다.
 
-출처: 웹버전 서버(.15)의 `scripts/web_worklog_export.py`가 만든 JSON(제목·본문 없음).
+출처: 웹버전 서버(.15)의 `scripts/web_worklog_export.py`가 만든 JSON.
 이 모듈은 파일을 읽어 판정만 한다. DB에 붙지 않는다.
+- 스키마 2(2026-12-08): 명단(roster) 맵 행만 오고, 명단 직원의 셀 수 있는 행에 가지 제목이 붙는다.
+  제목은 `PersonWork.titles`에만 담고 **API 응답으로는 내보내지 않는다**(`exclude=True`) — 화면은 AI 요약 한 줄과
+  건수만 보이고(사용자 결정), 제목은 `app/worklog_summary.py`가 요약 재료로만 쓴다.
 
 ## 누구 몫으로 세나 (작업자 판정, 2026-12-08 결정: "모르는 건 안 센다")
 12-07 하루 실측(6,209행)에서 확인한 사실 세 가지가 규칙의 근거다.
@@ -30,7 +33,9 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 
 
-SCHEMA = 1
+SCHEMAS = {1, 2}
+FIELDS_V1 = ["at", "editor", "fno", "item", "version", "deleted", "title_changed"]
+FIELDS_V2 = [*FIELDS_V1, "title"]
 BULK_ROWS = 20                       # 같은 사람 60초 안에 이만큼 이상이면 대량 작업
 BULK_WINDOW = timedelta(seconds=60)
 SESSION_GAP = timedelta(minutes=10)  # 상세 서랍: 같은 맵에서 10분 안에 이어진 변경은 한 줄로 묶는다
@@ -61,6 +66,13 @@ class PersonWork(BaseModel):
     line: str = ""
     last_at: datetime | None = None
     sessions: list[WorkSession] = Field(default_factory=list)
+    # 요약 재료(시각순 가지 제목). 응답에는 절대 싣지 않는다.
+    titles: list[str] = Field(default_factory=list, exclude=True)
+    # AI 한 줄 요약(app/worklog_summary.py가 채운다). none = 제목 없음(대량 정리만 한 날 등)
+    summary: str | None = None
+    summary_state: Literal["ok", "pending", "failed", "disabled", "none"] = "none"
+    summary_at: datetime | None = None
+    summary_outdated: bool = False  # 요약 뒤 새 가지가 생겼는데 아직 다시 만들기 전(30분 간격)
 
 
 class WorklogSnapshot(BaseModel):
@@ -73,6 +85,10 @@ class WorklogSnapshot(BaseModel):
     no_record: list[str] = Field(default_factory=list)          # 오늘 기록 없음(웹버전 기준)
     unattributed_rows: int = 0  # 판정 불가로 세지 않은 행(삭제·한순간 사슬·대량 밖 제목 그대로 등)
     total_rows: int = 0
+    # 명단 밖 맵이라 웹버전 서버에서 세지 않고 개수만 알려 온 것(흔적). 스키마 1이면 0.
+    excluded_maps: int = 0
+    excluded_rows: int = 0
+    roster_unmatched: list[str] = Field(default_factory=list)  # 명단 이름이 회원 목록에 없음(오타·개명)
 
 
 @dataclass(frozen=True)
@@ -84,16 +100,17 @@ class _Row:
     version: int
     deleted: bool
     title_changed: bool | None
+    title: str = ""
 
 
 def _parse_rows(payload: dict[str, Any], tz: ZoneInfo) -> list[_Row]:
     fields = payload.get("row_fields")
-    expected = ["at", "editor", "fno", "item", "version", "deleted", "title_changed"]
-    if fields != expected:
+    if fields not in (FIELDS_V1, FIELDS_V2):
         raise ValueError("내보낸 자료의 칸 구성이 다릅니다")
     rows = []
     for raw in payload.get("rows", []):
-        at, editor, fno, item, version, deleted, title_changed = raw
+        at, editor, fno, item, version, deleted, title_changed = raw[:7]
+        title = str(raw[7] or "") if len(raw) > 7 else ""
         rows.append(
             _Row(
                 # DB 저장값은 KST 벽시계 시각이다(시간대 표시 없음) → KST를 붙여 순간으로 만든다.
@@ -104,6 +121,7 @@ def _parse_rows(payload: dict[str, Any], tz: ZoneInfo) -> list[_Row]:
                 version=int(version),
                 deleted=bool(deleted),
                 title_changed=None if title_changed is None else bool(title_changed),
+                title=title,
             )
         )
     return rows
@@ -208,6 +226,7 @@ def summarize(
 
     events: dict[int, list[tuple[datetime, int, str]]] = defaultdict(list)  # (시각, 맵, 종류)
     map_counts: dict[int, Counter[str]] = defaultdict(Counter)
+    title_events: dict[int, list[tuple[datetime, str]]] = defaultdict(list)
     for row, kind in counted:
         assert row.editor is not None
         p = person(row.editor)
@@ -218,6 +237,8 @@ def summarize(
             p.edited += 1
         map_counts[row.editor][_map_name(maps, row.fno)] += 1
         events[row.editor].append((row.at, row.fno, kind))
+        if row.title:
+            title_events[row.editor].append((row.at, row.title))
         p.last_at = max(p.last_at, row.at) if p.last_at else row.at
     for run in runs:
         editor = run[0].editor
@@ -247,12 +268,24 @@ def summarize(
                 )
         p.sessions.sort(key=lambda s: s.start)
         p.line = _line(p)
+        p.titles = [title for _, title in sorted(title_events[no])]
 
-    visible = [p for no, p in people.items() if no not in exclude_member_nos]
+    # 명단(스키마 2)이 있으면 사람 목록은 명단 안에서만: 명단 맵에 손댄 명단 밖 편집자(회원 #N)는 보이지 않는다.
+    roster = [str(name) for name in payload.get("roster") or []]
+    if roster:
+        roster_nos = {no for no, name in names.items() if name in roster}
+        visible = [p for no, p in people.items() if no in roster_nos and no not in exclude_member_nos]
+        recorded = {p.name for p in visible}
+        unmatched = [str(name) for name in payload.get("roster_unmatched") or []]
+        no_record = sorted(name for name in roster if name not in recorded and name not in unmatched)
+    else:
+        unmatched = []
+        visible = [p for no, p in people.items() if no not in exclude_member_nos]
+        no_record = sorted(
+            name for no, name in names.items() if no not in people and no not in exclude_member_nos
+        )
     visible.sort(key=lambda p: (-p.branches, -p.bulk_runs, p.name))
-    no_record = sorted(
-        name for no, name in names.items() if no not in people and no not in exclude_member_nos
-    )
+    excluded = payload.get("excluded") or {}
     return WorklogSnapshot(
         status="ok",
         day=today,
@@ -262,6 +295,9 @@ def summarize(
         no_record=no_record,
         unattributed_rows=unattributed,
         total_rows=len(rows),
+        excluded_maps=int(excluded.get("maps") or 0),
+        excluded_rows=int(excluded.get("rows") or 0),
+        roster_unmatched=unmatched,
     )
 
 
@@ -320,7 +356,7 @@ class WebWorklogSource:
         return self._freshness(result, current)
 
     def _evaluate(self, payload: dict[str, Any], now: datetime) -> WorklogSnapshot:
-        if payload.get("schema") != SCHEMA:
+        if payload.get("schema") not in SCHEMAS:
             raise ValueError("집계 형식 버전이 다릅니다")
         generated_at = datetime.fromisoformat(str(payload["generated_at"])).astimezone(self._tz)
         if payload.get("error"):
@@ -353,22 +389,27 @@ def demo_payload(now: datetime) -> dict[str, Any]:
     def at(minutes: float) -> str:
         return (day_start + timedelta(hours=8, minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:23]
 
+    titles_a = ["1공구 관로 굴착 일정", "자재 반입 확인", "안전 점검 체크리스트", "협력사 투입 인원"]
     for i in range(12):
-        rows.append([at(10 + i * 3), 101, 1, f"a{i}", 0, 0, None])
+        rows.append([at(10 + i * 3), 101, 1, f"a{i}", 0, 0, None, f"{titles_a[i % 4]} {i // 4 + 1}"])
     for i in range(4):
-        rows.append([at(50 + i), 101, 2, f"b{i}", 1, 0, 1])
+        rows.append([at(50 + i), 101, 2, f"b{i}", 1, 0, 1, f"협력사 견적 비교 {i + 1}차"])
+    titles_b = ["준공 서류 목록", "하자 보수 요청", "준공 검사 일정", "사진 대지 정리", "정산 내역", "검사 지적사항"]
     for i in range(6):
-        rows.append([at(70 + i * 5), 102, 3, f"c{i}", 0, 0, None])
-    for i in range(30):  # 대량 정리
-        rows.append([at(120 + i / 60), 103, 3, f"d{i}", 0, 0, None])
+        rows.append([at(70 + i * 5), 102, 3, f"c{i}", 0, 0, None, titles_b[i]])
+    for i in range(30):  # 대량 정리(셈 밖이라 제목 없이도 같은 결과)
+        rows.append([at(120 + i / 60), 103, 3, f"d{i}", 0, 0, None, ""])
     return {
-        "schema": SCHEMA,
+        "schema": 2,
         "generated_at": now.isoformat(timespec="seconds"),
         "day": day_start.date().isoformat(),
-        "row_fields": ["at", "editor", "fno", "item", "version", "deleted", "title_changed"],
+        "row_fields": FIELDS_V2,
         "rows": [r for r in rows if r[0] <= now.strftime("%Y-%m-%dT%H:%M:%S.%f")[:23]],
         "members": [{"no": n, "name": f"직원{c}"} for n, c in ((101, "A"), (102, "B"), (103, "C"), (104, "D"))],
+        "roster": ["직원A", "직원B", "직원C", "직원D", "직원E"],
+        "roster_unmatched": ["직원E"],
         "maps": {"1": "현장 공정표", "2": "협력사 이력", "3": "준공 프로젝트"},
+        "excluded": {"maps": 2, "rows": 151},
     }
 
 

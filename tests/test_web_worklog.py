@@ -239,7 +239,7 @@ def test_receiver_replaces_file_and_rejects_bad_input(tmp_path: Path) -> None:
     good = json.dumps(payload([])).encode("utf-8")
     module.receive(good, target)
     assert json.loads(target.read_text(encoding="utf-8"))["schema"] == 1
-    for bad in (b"not json", json.dumps({"schema": 2, "generated_at": "x"}).encode(), b"[]"):
+    for bad in (b"not json", json.dumps({"schema": 99, "generated_at": "x"}).encode(), b"[]"):
         with pytest.raises(Exception):
             module.receive(bad, target)
     # 거부해도 이전 파일은 그대로다.

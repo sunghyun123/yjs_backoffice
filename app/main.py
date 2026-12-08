@@ -38,6 +38,12 @@ from app.security import install_security_middleware
 from app.service import DashboardService, DemoRepository
 from app.state_store import DashboardStateStore
 from app.web_worklog import DemoWorklogSource, WebWorklogSource, WorklogSnapshot
+from app.worklog_summary import (
+    ClaudeSummaryGenerator,
+    DemoSummaryGenerator,
+    SummaryGenerator,
+    WorklogSummaryRuntime,
+)
 from app.worklog_index import SQLiteWorkLogIndex
 
 
@@ -52,6 +58,7 @@ def create_app(
     google_oauth_manager: Any | None = None,
     mail_day_reader: MailDayReader | None = None,
     briefing_generator: BriefingGenerator | None = None,
+    worklog_summary_generator: SummaryGenerator | None = None,
 ) -> FastAPI:
     runtime_settings = settings or get_settings()
     runtime_repository = repository or _make_repository(runtime_settings)
@@ -85,6 +92,12 @@ def create_app(
         start_hour=runtime_settings.briefing_start_hour,
     )
     worklog_source = _make_worklog_source(runtime_settings)
+    summary_runtime = WorklogSummaryRuntime(
+        store=state_store,
+        worklog_snapshot=worklog_source.snapshot,
+        generator=worklog_summary_generator or _make_summary_generator(runtime_settings),
+        timezone=runtime_settings.timezone,
+    )
     oauth_manager = google_oauth_manager or GoogleOAuthManager(
         runtime_settings,
         service,
@@ -98,9 +111,11 @@ def create_app(
         await runtime.start()
         await google_runtime.start()
         await briefing_runtime.start()
+        await summary_runtime.start()
         try:
             yield
         finally:
+            await summary_runtime.stop()
             await briefing_runtime.stop()
             await google_runtime.stop()
             await runtime.stop()
@@ -131,6 +146,7 @@ def create_app(
         result["google"] = google_runtime.health()
         briefing_state = briefing_runtime.snapshot()
         result["briefing"] = {"status": briefing_state.status, "calls": briefing_state.calls}
+        result["worklog_summary"] = {"enabled": summary_runtime.enabled}
         return result
 
     @app.get("/api/google", response_model=GoogleWorkspaceSnapshot)
@@ -144,8 +160,9 @@ def create_app(
 
     @app.get("/api/worklog", response_model=WorklogSnapshot)
     def worklog() -> WorklogSnapshot:
-        # 웹버전 서버가 보낸 집계 파일을 읽기만 한다(파일이 바뀔 때만 다시 계산). 가지 제목·본문은 없다.
-        return worklog_source.snapshot()
+        # 웹버전 서버가 보낸 집계 파일을 읽기만 한다(파일이 바뀔 때만 다시 계산).
+        # 가지 제목은 응답에 싣지 않고(PersonWork.titles exclude), 저장된 AI 요약 한 줄만 붙인다.
+        return summary_runtime.apply(worklog_source.snapshot())
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
@@ -360,6 +377,14 @@ def _make_worklog_source(settings: Settings) -> WebWorklogSource | DemoWorklogSo
         max_age_seconds=settings.worklog_max_age_seconds,
         exclude_member_nos=settings.worklog_excluded_members,
     )
+
+
+def _make_summary_generator(settings: Settings) -> SummaryGenerator | None:
+    if settings.app_demo_mode:
+        return DemoSummaryGenerator()
+    if not settings.worklog_summary_ai_ready:
+        return None
+    return ClaudeSummaryGenerator(settings.anthropic_api_key.get_secret_value())
 
 
 def _make_briefing_generator(settings: Settings) -> BriefingGenerator | None:

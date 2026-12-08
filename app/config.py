@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     worklog_max_age_seconds: int = Field(default=1800, ge=300, le=86400)
     # '오늘 기록 없음' 목록에서도 뺄 회원 번호(개인이 아닌 계정). 2026-12-08 결정: 1(관리자)·2(어드민).
     worklog_exclude_member_nos: str = "1,2"
+    # 직원별 AI 한 줄 요약(2026-12-08 결정). 명단 직원의 '가지 제목'만 Anthropic으로 보낸다(이름·맵 이름 안 보냄).
+    # 브리핑과 같은 ANTHROPIC_API_KEY를 쓴다. 꺼져 있으면 화면은 규칙 문장(가지 N건 · 맵)으로 대신한다.
+    worklog_summary_ai_enabled: bool = True
 
     @field_validator("app_timezone")
     @classmethod
@@ -266,6 +269,10 @@ class Settings(BaseSettings):
     @property
     def briefing_ai_ready(self) -> bool:
         return self.briefing_ai_enabled and bool(self.anthropic_api_key.get_secret_value())
+
+    @property
+    def worklog_summary_ai_ready(self) -> bool:
+        return self.worklog_summary_ai_enabled and bool(self.anthropic_api_key.get_secret_value())
 
     @property
     def google_authorized(self) -> bool:
