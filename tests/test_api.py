@@ -71,7 +71,8 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     assert "access-control-allow-origin" not in response.headers
     text = response.text
     # v3 한 화면 구조: 탭 없음, 카드 + 상세 서랍, 준비 중 카드 3개
-    assert 'role="tablist"' not in text
+    # 페이지 탭(v2)은 없고, 출퇴근 카드 안의 사무실/현장팀 탭 하나만 있다.
+    assert text.count('role="tablist"') == 1 and 'id="attTabs" role="tablist"' in text
     assert 'data-detail="calendar"' in text
     assert 'data-detail="mail"' in text
     assert 'data-detail="worklog"' in text

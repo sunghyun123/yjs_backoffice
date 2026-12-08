@@ -17,6 +17,7 @@ from app.briefing import (
     ClaudeBriefingGenerator,
     DemoBriefingGenerator,
 )
+from app.attendance import AttendanceSnapshot, AttendanceSource, DemoAttendanceSource, GroupRules
 from app.config import PROJECT_ROOT, Settings, get_settings
 from app.domain import (
     DashboardSnapshot,
@@ -92,6 +93,7 @@ def create_app(
         start_hour=runtime_settings.briefing_start_hour,
     )
     worklog_source = _make_worklog_source(runtime_settings)
+    attendance_source = _make_attendance_source(runtime_settings)
     summary_runtime = WorklogSummaryRuntime(
         store=state_store,
         worklog_snapshot=worklog_source.snapshot,
@@ -163,6 +165,11 @@ def create_app(
         # 웹버전 서버가 보낸 집계 파일을 읽기만 한다(파일이 바뀔 때만 다시 계산).
         # 가지 제목은 응답에 싣지 않고(PersonWork.titles exclude), 저장된 AI 요약 한 줄만 붙인다.
         return summary_runtime.apply(worklog_source.snapshot())
+
+    @app.get("/api/attendance", response_model=AttendanceSnapshot)
+    def attendance() -> AttendanceSnapshot:
+        # 개발 PC가 보낸 전날 근태 파일을 읽기만 한다. 볼 수 있는 사람 = 대시보드 허용 목록(대표이사, 인가 A안).
+        return attendance_source.snapshot()
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
@@ -377,6 +384,18 @@ def _make_worklog_source(settings: Settings) -> WebWorklogSource | DemoWorklogSo
         max_age_seconds=settings.worklog_max_age_seconds,
         exclude_member_nos=settings.worklog_excluded_members,
     )
+
+
+def _make_attendance_source(settings: Settings) -> AttendanceSource | DemoAttendanceSource:
+    path = settings.resolved_attendance_export_path
+    if path is None and settings.app_demo_mode:
+        return DemoAttendanceSource(settings.timezone)
+    rules = GroupRules(
+        field_depts=settings.attendance_field_dept_set,
+        exclude_titles=settings.attendance_exclude_title_set,
+        pin_last=settings.attendance_pin_last.strip(),
+    )
+    return AttendanceSource(path, settings.timezone, rules)
 
 
 def _make_summary_generator(settings: Settings) -> SummaryGenerator | None:

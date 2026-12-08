@@ -179,9 +179,28 @@
   .work-summary { margin: 0 0 6px; }
 
 
+  /* 출퇴근(요구 6): 오른쪽 세로 2칸. 사무실 10명이 1600×900에서 스크롤 없이 들어가게 (2026-12-08 목업 v2 승인) */
+  .card.att { grid-column: 3; grid-row: span 2; }
+  .att-tabs { display: flex; gap: 6px; }
+  .att-tabs button {
+    flex: 1; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+    background: var(--surface-subtle); cursor: pointer; font-weight: 650; font-size: 14px; color: var(--text-soft);
+  }
+  .att-tabs button[aria-selected="true"] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+  .att-tabs .n { margin-left: 4px; font-weight: 500; font-size: 12px; }
+  .att-body { min-height: 0; overflow-y: auto; }
+  .att-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .att-table th { text-align: left; color: var(--text-faint); font-size: 12px; font-weight: 650; padding: 4px; border-bottom: 1px solid var(--line-strong); }
+  .att-table td { padding: 5px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .att-table td.pos { color: var(--text-soft); }
+  .att-table td.t { font-variant-numeric: tabular-nums; }
+  .att-table td.none { color: var(--amber); font-weight: 650; }
+  .att-notice { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 13px; font-weight: 650; }
+  .att-foot { margin: auto 0 0; color: var(--text-faint); font-size: 12px; }
+
   @media (max-width: 1000px) {
     .grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
-    .card.span-2, .card.span-3 { grid-column: auto; }
+    .card.span-2, .card.span-3, .card.att { grid-column: auto; grid-row: auto; }
     .topbar { flex-wrap: wrap; }
   }
 </style>
@@ -227,15 +246,19 @@
       <span class="card-foot" id="mailFoot">메일 모두 보기 ›</span>
     </button>
 
-    <!-- 요구 6: 출퇴근 (세션 5·7) -->
-    <div class="card is-placeholder" aria-label="오늘 출근 (준비 중)">
-      <div class="card-head"><h2>오늘 출근</h2><span class="tag todo">준비 중</span></div>
-      <p class="placeholder-copy">출퇴근 데이터를 어디서 가져올지 조사한 뒤 연결합니다.</p>
+    <!-- 요구 6: 전날 출퇴근 (세션 7). 다우오피스 근태 엑셀 → 개발 PC가 이름·직위·부서·시각만 남겨 보낸 파일(/api/attendance) -->
+    <div class="card att" id="attCard" aria-label="출퇴근">
+      <div class="card-head"><h2 id="attTitle">출퇴근</h2><span class="meta">다우오피스 근태 · 전날 기준</span></div>
+      <p class="att-notice" id="attNotice" hidden></p>
+      <div class="big is-waiting" id="attBig" hidden><strong>…</strong><span>불러오는 중</span></div>
+      <div class="att-tabs" id="attTabs" role="tablist" aria-label="근무 구분" hidden></div>
+      <div class="att-body" id="attBody"></div>
+      <p class="att-foot" id="attFoot">'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)</p>
     </div>
 
     <!-- 요구 5: 직원별 오늘 한 일 (세션 5·6) -->
     <!-- 웹버전 서버가 보낸 집계(/api/worklog). 사람마다 AI 한 줄 요약 + 건수. 가지 제목 자체는 응답에 없다 -->
-    <button type="button" class="card span-3" data-detail="worklog" id="worklogCard">
+    <button type="button" class="card span-2" data-detail="worklog" id="worklogCard">
       <div class="card-head"><h2>직원별 오늘 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
       <div class="big" id="worklogBig"><strong class="tabular" id="worklogCount">…</strong><span id="worklogBigNote">불러오는 중</span></div>
       <ul class="list work-list" id="worklogCardList"></ul>
@@ -879,6 +902,78 @@
       }
     }
 
+    // ── 출퇴근 (/api/attendance) — 전날 기록, 사무실/현장팀 탭 ──────────
+    let lastAttendance = null;
+    let attTab = 'office';
+    function attTime(value) {
+      return value ? el('td', 't', value) : el('td', 'none', '기록 없음');
+    }
+    function attTable(group) {
+      const table = el('table', 'att-table');
+      const head = el('tr');
+      ['이름', '직위', '출근', '퇴근'].forEach((h) => head.append(el('th', '', h)));
+      const thead = el('thead'); thead.append(head);
+      const body = el('tbody');
+      group.people.forEach((p) => {
+        const row = el('tr');
+        row.append(el('td', '', p.name), el('td', 'pos', p.title || ''), attTime(p.check_in), attTime(p.check_out));
+        body.append(row);
+      });
+      if (!group.people.length) {
+        const row = el('tr'); const cell = el('td', 'pos', '해당 인원 없음'); cell.colSpan = 4; row.append(cell); body.append(row);
+      }
+      table.append(thead, body);
+      return table;
+    }
+    function renderAttendance(data, unreachable = false) {
+      const status = unreachable ? 'failed' : data.status;
+      const groups = data.groups || [];
+      const showTable = (status === 'ok' || status === 'stale') && !unreachable;
+      // 제목에는 항상 그 기록의 날짜를 박는다: 어느 날 기록인지가 화면에 보여야 다른 날을 어제로 오인하지 않는다.
+      setText('attTitle', showTable && data.day ? `출퇴근 ${dayLabel(data.day)}` : '출퇴근');
+      const notice = document.getElementById('attNotice');
+      notice.hidden = !(status === 'stale' && data.expected_day);
+      if (!notice.hidden) notice.textContent = `어제(${dayLabel(data.expected_day)}) 자료가 아직 없습니다 · 아래는 마지막 자료`;
+      const big = document.getElementById('attBig');
+      big.hidden = showTable;
+      if (!showTable) {
+        // 0명으로 채우지 않는다: '받은 적 없음·못 읽음'과 '아무도 안 찍음'을 섞지 않는다.
+        if (status === 'not_configured') setBig('att', 'waiting', '준비 중', '근태 자료 연결 전');
+        else if (status === 'waiting') setBig('att', 'waiting', '자료 없음', '어제 날짜 근태 엑셀을 근태 폴더에 넣으면 표시됩니다');
+        else setBig('att', 'failed', '불러오지 못함', data.message || '근태 자료를 읽지 못했습니다');
+      }
+      const tabs = document.getElementById('attTabs');
+      tabs.hidden = !showTable;
+      const body = document.getElementById('attBody');
+      if (!showTable) { tabs.replaceChildren(); body.replaceChildren(); setText('attFoot', "'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)"); return; }
+      if (!groups.some((g) => g.key === attTab)) attTab = 'office';
+      tabs.replaceChildren(...groups.map((g) => {
+        const button = el('button', '', g.label);
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(g.key === attTab));
+        button.append(el('span', 'n tabular', `출근 ${g.checked_in}/${g.total}`));
+        button.addEventListener('click', () => { attTab = g.key; renderAttendance(lastAttendance); });
+        return button;
+      }));
+      const current = groups.find((g) => g.key === attTab);
+      body.replaceChildren(current ? attTable(current) : el('p', 'placeholder-copy', '해당 인원 없음'));
+      const foot = ["'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)"];
+      if (data.received_at) foot.push(`${dateText(data.received_at)} ${timeText(data.received_at)} 받음`);
+      if (data.excluded) foot.push('대표이사 제외');
+      setText('attFoot', foot.join(' · '));
+    }
+    async function loadAttendance() {
+      try {
+        const response = await fetch('/api/attendance', { cache: 'no-store' });
+        if (!response.ok) throw new Error('attendance unavailable');
+        lastAttendance = await response.json();
+        renderAttendance(lastAttendance);
+      } catch (_error) {
+        renderAttendance(lastAttendance || {}, true);
+      }
+    }
+
     // ── 상세 서랍 ────────────────────────────────────────────
     function openDetail(key, trigger) {
       drawer.querySelectorAll('[data-section]').forEach((section) => {
@@ -921,6 +1016,7 @@
       loadBriefing();
       loadTodos();
       loadWorklog();
+      loadAttendance();
       document.getElementById('briefingOpen').addEventListener('click', (event) =>
         openDetail('calendar', event.currentTarget));
       if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
@@ -931,6 +1027,7 @@
       window.setInterval(loadBriefing, 60000);
       window.setInterval(loadTodos, 60000);
       window.setInterval(loadWorklog, 60000);
+      window.setInterval(loadAttendance, 60000);
       // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
       window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
     }

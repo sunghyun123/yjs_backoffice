@@ -97,6 +97,16 @@ class Settings(BaseSettings):
     # 브리핑과 같은 ANTHROPIC_API_KEY를 쓴다. 꺼져 있으면 화면은 규칙 문장(가지 N건 · 맵)으로 대신한다.
     worklog_summary_ai_enabled: bool = True
 
+    # 직원 출퇴근(요구 6). 개발 PC가 보낸 '전날' 근태 JSON 경로(scripts/receive_attendance_export.py가 쓰는 파일).
+    # 비어 있으면 카드는 '준비 중'. 볼 수 있는 사람은 대시보드 허용 목록 = 대표이사(2026-12-08 결정, 인가 A안).
+    attendance_export_path: str = ""
+    # 현장팀 탭으로 보낼 부서명(쉼표 구분). 그 밖의 부서는 사무실 탭.
+    attendance_field_depts: str = ""
+    # 목록에서 뺄 직위(쉼표 구분). 대표이사 본인은 보는 사람이라 뺀다.
+    attendance_exclude_titles: str = "대표이사"
+    # 목록 맨 아래에 고정할 직원 이름 1명(사용자 요청). 실명이므로 운영 .env에만 둔다.
+    attendance_pin_last: str = ""
+
     @field_validator("app_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -246,6 +256,26 @@ class Settings(BaseSettings):
             return None
         path = Path(raw_path)
         return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def resolved_attendance_export_path(self) -> Path | None:
+        raw_path = self.attendance_export_path.strip()
+        if not raw_path:
+            return None
+        path = Path(raw_path)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @staticmethod
+    def _comma_set(raw: str) -> frozenset[str]:
+        return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+    @property
+    def attendance_field_dept_set(self) -> frozenset[str]:
+        return self._comma_set(self.attendance_field_depts)
+
+    @property
+    def attendance_exclude_title_set(self) -> frozenset[str]:
+        return self._comma_set(self.attendance_exclude_titles)
 
     @property
     def timezone(self) -> ZoneInfo:

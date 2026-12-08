@@ -1,3 +1,5 @@
 -r requirements.txt
 httpx2>=2,<3
 pytest>=8,<10
+# 근태 엑셀 읽기(개발 PC의 scripts/send_attendance.py 전용 — .76 서버는 쓰지 않는다)
+openpyxl>=3.1,<4

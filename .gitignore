@@ -40,3 +40,9 @@ venv/
 uploads/
 data/local/
 data/worklog/
+data/attendance/
+attendance_inbox/
+
+# ── 근태 엑셀 (실명·출퇴근·GPS가 든 개인정보 — 공개 레포에 절대 올리지 않는다) ──
+*.xlsx
+*.xls
