@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     mail_daou_user: str = ""
     mail_daou_password: SecretStr = SecretStr("")
     mail_daou_url: str = "#"
+    # 화면의 안 읽은 메일 카드에서만 뺄 보낸 사람 도메인(쉼표 구분). 사내 메일은 대표이사가
+    # 다우오피스 화면에서 직접 보므로 대시보드에는 외부 메일만 남긴다(2026-12-07 결정).
+    # AI 요약(/api/mail/day)은 사내 보고 메일이 필요할 수 있어 이 값을 쓰지 않는다.
+    mail_daou_exclude_sender_domains: str = "yec95.com"
     mail_gmail_enabled: bool = False
     mail_gmail_host: str = "imap.gmail.com"
     mail_gmail_port: int = Field(default=993, ge=1, le=65535)
@@ -195,6 +199,15 @@ class Settings(BaseSettings):
                 if item.strip()
             )
         return frozenset(values)
+
+    @property
+    def daou_excluded_sender_domains(self) -> tuple[str, ...]:
+        domains = []
+        for raw in self.mail_daou_exclude_sender_domains.split(","):
+            domain = raw.strip().lstrip("@").lower()
+            if domain and domain not in domains:
+                domains.append(domain)
+        return tuple(domains)
 
     @property
     def timezone(self) -> ZoneInfo:

@@ -149,3 +149,86 @@ def test_dashboard_service_uses_mail_collector_in_real_data_mode() -> None:
         assert service.load_mail().unread_total == 3
     finally:
         service.close()
+
+
+class SenderImap(FakeImap):
+    """보낸 사람이 메일마다 다른 IMAP. 서버가 NOT FROM을 무시하는 경우도 흉내 낸다."""
+
+    def __init__(self, senders: dict[bytes, str], ids: bytes) -> None:
+        super().__init__()
+        self.senders = senders
+        self.ids = ids
+        self.criteria: tuple = ()
+
+    def search(self, charset, *criteria):
+        self.criteria = criteria
+        return "OK", [self.ids]
+
+    def fetch(self, message_set, message_parts):
+        header = (
+            f"From: {self.senders[message_set]}\r\n"
+            f"Subject: s\r\n"
+            f"Date: {self.date_header}\r\n\r\n"
+        ).encode()
+        return "OK", [(b"header", header), b")"]
+
+
+def _daou_collector(fake: FakeImap, domains: tuple[str, ...]) -> MailCollector:
+    return MailCollector(
+        [MailAccount("daou", "h", 993, "ceo@yec95.com", "pw", "https://m.test/")],
+        ZoneInfo("Asia/Seoul"),
+        300,
+        imap_factory=lambda host, port, timeout: fake,
+        excluded_sender_domains={"daou": domains},
+    )
+
+
+def test_mail_collector_asks_server_to_exclude_internal_domain() -> None:
+    fake = SenderImap({b"1": "Ext <a@partner.test>"}, b"1")
+
+    snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+
+    # 서버 검색에서 거르므로 안 읽은 수와 목록이 같은 결과에서 나온다.
+    assert fake.criteria == ("UNSEEN", "NOT", "FROM", '"@yec95.com"')
+    assert snapshot.unread_by_account == {"daou": 1}
+    assert snapshot.excluded_sender_domains == ["yec95.com"]
+    assert [item.sender for item in snapshot.items] == ["Ext"]
+
+
+def test_mail_collector_drops_internal_mail_when_server_ignores_filter(caplog) -> None:
+    # 서버가 NOT FROM을 무시하고 사내 메일까지 돌려준 상황.
+    fake = SenderImap(
+        {
+            b"1": "Ext <a@partner.test>",
+            b"2": "사내 <b@yec95.com>",
+            b"3": "Sub <c@mail.yec95.com>",
+            b"4": "Look <d@notyec95.com>",
+        },
+        b"1 2 3 4",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.mail"):
+        snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+
+    # 정확한 도메인 비교: 하위 도메인은 빼고, 이름만 비슷한 외부 도메인은 남긴다.
+    assert sorted(item.sender for item in snapshot.items) == ["Ext", "Look"]
+    # 서버가 센 수는 그대로라 실제보다 많을 수 있다는 사실을 로그로 알린다(주소는 남기지 않음).
+    assert snapshot.unread_by_account == {"daou": 4}
+    assert "2건" in caplog.text
+    assert "yec95.com" not in caplog.text
+
+
+def test_mail_collector_without_exclusion_keeps_plain_unseen_search() -> None:
+    fake = SenderImap({b"1": "사내 <b@yec95.com>"}, b"1")
+
+    snapshot = _daou_collector(fake, ()).collect()
+
+    assert fake.criteria == ("UNSEEN",)
+    assert len(snapshot.items) == 1
+
+
+def test_daou_excluded_sender_domains_are_normalized() -> None:
+    settings = Settings(mail_daou_exclude_sender_domains=" @YEC95.com, ,yec95.com,b.test ")
+
+    assert settings.daou_excluded_sender_domains == ("yec95.com", "b.test")
+    assert Settings().daou_excluded_sender_domains == ("yec95.com",)

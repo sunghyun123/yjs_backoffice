@@ -249,6 +249,7 @@ def _make_mail_collector(settings: Settings) -> MailCollector:
         _mail_accounts(settings),
         settings.timezone,
         settings.mail_refresh_seconds,
+        excluded_sender_domains={"daou": settings.daou_excluded_sender_domains},
     )
 
 
