@@ -9,7 +9,9 @@
 - 누구 몫으로 셀지(작업자 판정)는 여기서 하지 않는다. 대시보드 레포 `app/web_worklog.py`가 테스트와 함께 한다.
 
 사용(개발 PC에서 시험):  ssh tw-prod 'python3 -' < scripts/web_worklog_export.py > data/worklog/web_worklog.json
-운영(승인 후): yjsops crontab에서 10분마다 실행해 표준 출력을 대시보드 서버로 보낸다.
+운영(2026-12-08 설치): yjsops crontab `*/10 * * * * $HOME/yjs_worklog/send.sh 2>>$HOME/yjs_worklog/cron.err`.
+  send.sh = 이 파일(`~/yjs_worklog/`)의 표준 출력을 전송 전용 키(`~/.ssh/yjs_worklog_ed25519`)로 .76에 ssh로 보낸다.
+  이 파일을 고치면 .15의 사본도 scp로 다시 올려야 한다(레포와 서버 사본은 자동으로 맞춰지지 않는다).
 """
 from __future__ import annotations
 

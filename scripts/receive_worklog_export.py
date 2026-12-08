@@ -1,6 +1,6 @@
 """대시보드 서버(.76)에서 웹버전 서버가 ssh로 보낸 집계 JSON을 받아 파일 하나로 저장한다.
 
-웹버전 서버 전용 키의 authorized_keys 줄에 forced command로 건다(승인 후 설치, 아직 미설치):
+웹버전 서버 전용 키의 authorized_keys 줄에 forced command로 건다(2026-12-08 설치, `C:\ProgramData\sshdministrators_authorized_keys` 2번째 줄):
   restrict,command="C:\\apps\\yjs_backoffice\\.venv\\Scripts\\python.exe C:\\apps\\yjs_backoffice\\scripts\\receive_worklog_export.py" ssh-ed25519 AAAA... yjs-worklog@thinkwise-web
 - 키를 가진 쪽이 무슨 명령을 보내든(SSH_ORIGINAL_COMMAND) 이 스크립트만 돈다. 인자는 받지 않는다.
 - 하는 일은 표준 입력 → 크기·형식 검사 → 정해진 경로에 원자적 교체뿐이다. 다른 파일을 쓰거나 지우지 않는다.
