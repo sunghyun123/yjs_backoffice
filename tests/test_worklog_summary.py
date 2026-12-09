@@ -300,3 +300,13 @@ def test_prompt_version_change_regenerates_same_titles(monkeypatch) -> None:
     monkeypatch.setattr(module, "PROMPT_VERSION", "next")
     rt.tick(kst(9, 41))  # 제목은 그대로지만 지시문이 바뀌었다 → 30분 간격 뒤 한 번 다시
     assert len(gen.calls) == 2
+
+
+def test_model_monologue_falls_back_to_title_sentence() -> None:
+    from app.worklog_summary import tidy
+
+    leaked = "제목이 하나뿐이라 요약합니다. Wait, the instruction says to output only one line."
+    assert tidy(leaked, ["향후계획"]) == "'향후계획' 가지를 정리했습니다."
+    assert tidy("KDN 공사비 산출 오류 대응과 PDF 전달을 처리했습니다", ["KDN 공사비", "PDF 전달"]) \
+        == "KDN 공사비 산출 오류 대응과 PDF 전달을 처리했습니다."
+    assert tidy("관로 굴착과 자재 반입 등", ["a", "b", "c", "d"]) == "'a', 'b', 'c' 등 가지를 정리했습니다."
