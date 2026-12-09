@@ -3,7 +3,7 @@
 
 export const MAX_DAYS_AGO = 30;
 export const REQUEST_TIMEOUT_MS = 120_000;
-// 응답 전체에 담을 본문 글자 수 상한 (최악 4계정×100통×3000자 = 120만 자 방지)
+// 응답 전체에 담을 본문 글자 수 상한 (최악 5계정×100통×3000자 = 150만 자 방지)
 export const BODY_BUDGET_CHARS = 150_000;
 
 const ACCOUNT_LABELS = {
@@ -11,6 +11,7 @@ const ACCOUNT_LABELS = {
   gmail: "Gmail(개인)",
   gmail_work: "Gmail(회사)",
   naver: "네이버(개인)",
+  hanmail: "한메일(개인)",
 };
 
 export class RelayError extends Error {}

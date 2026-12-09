@@ -4,7 +4,7 @@
 도구 `get_mail(days_ago)` 하나가 Tailscale 비공개 주소의 backoffice `GET /api/mail/day`를 호출한다.
 
 ```
-Claude Desktop → yj-mail(이 확장, 대표이사 PC) → Tailscale → backoffice 서버 → IMAP 4계정
+Claude Desktop → yj-mail(이 확장, 대표이사 PC) → Tailscale → backoffice 서버 → IMAP 5계정
 ```
 
 - **비밀번호를 갖지 않는다.** 메일 계정 비밀번호는 운영 서버 `.env`에만 있다.

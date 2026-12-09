@@ -348,6 +348,15 @@ def _mail_accounts(settings: Settings) -> list[MailAccount]:
             settings.mail_naver_password.get_secret_value(),
             settings.mail_naver_url,
         ),
+        (
+            "hanmail",
+            settings.mail_hanmail_enabled,
+            settings.mail_hanmail_host,
+            settings.mail_hanmail_port,
+            settings.mail_hanmail_user,
+            settings.mail_hanmail_password.get_secret_value(),
+            settings.mail_hanmail_url,
+        ),
     )
     for name, enabled, host, port, username, password, mailbox_url in candidates:
         if enabled:

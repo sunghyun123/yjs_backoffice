@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     mail_naver_user: str = ""
     mail_naver_password: SecretStr = SecretStr("")
     mail_naver_url: str = "https://mail.naver.com/"
+    mail_hanmail_enabled: bool = False
+    mail_hanmail_host: str = "imap.daum.net"
+    mail_hanmail_port: int = Field(default=993, ge=1, le=65535)
+    mail_hanmail_user: str = ""
+    mail_hanmail_password: SecretStr = SecretStr("")
+    mail_hanmail_url: str = "https://mail.daum.net/"
 
     google_enabled: bool = False
     google_refresh_seconds: int = Field(default=60, ge=60, le=3600)
@@ -185,6 +191,14 @@ class Settings(BaseSettings):
                 self.mail_naver_user,
                 self.mail_naver_password,
                 self.mail_naver_url,
+            ),
+            (
+                "한메일",
+                self.mail_hanmail_enabled,
+                self.mail_hanmail_host,
+                self.mail_hanmail_user,
+                self.mail_hanmail_password,
+                self.mail_hanmail_url,
             ),
         )
         if self.mail_daou_enabled and "@" not in self.mail_daou_user:

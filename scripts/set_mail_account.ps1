@@ -2,7 +2,7 @@
 param(
     # Which mailbox to turn on. Daou is excluded on purpose: it already runs in production.
     [Parameter(Mandatory = $true)]
-    [ValidateSet("Gmail", "GmailWork", "Naver")]
+    [ValidateSet("Gmail", "GmailWork", "Naver", "Hanmail")]
     [string]$Account,
 
     [Parameter(Mandatory = $true)]
@@ -29,6 +29,7 @@ $prefix = switch ($Account) {
     "Gmail" { "MAIL_GMAIL" }
     "GmailWork" { "MAIL_GMAIL_WORK" }
     "Naver" { "MAIL_NAVER" }
+    "Hanmail" { "MAIL_HANMAIL" }
 }
 
 $normalizedUser = $User.Trim()
@@ -48,7 +49,7 @@ finally {
 }
 # Gmail shows app passwords in 4-letter groups ("abcd efgh ..."); IMAP needs them joined.
 $plain = ($plain -replace '\s', '')
-# App passwords (Gmail, Naver) are letters and digits only. Rejecting anything else keeps the
+# App passwords (Gmail, Naver, Daum) are letters and digits only. Rejecting anything else keeps the
 # value safe to write unquoted in .env (no '#', quotes or spaces that dotenv would reinterpret)
 # and catches a pasted ordinary login password, which these accounts must never receive.
 if ($plain -notmatch '^[A-Za-z0-9]{8,64}$') {

@@ -120,7 +120,7 @@ if ($RequireProduction -and $googleEnabled) {
 
 $activeMailAccounts = @()
 if ($RequireProduction) {
-    foreach ($mailName in @("DAOU", "GMAIL", "NAVER")) {
+    foreach ($mailName in @("DAOU", "GMAIL", "GMAIL_WORK", "NAVER", "HANMAIL")) {
         if ((Get-DotEnvValue "MAIL_${mailName}_ENABLED") -eq "true") {
             $activeMailAccounts += $mailName.ToLowerInvariant()
         }

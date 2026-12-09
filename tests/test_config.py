@@ -149,3 +149,20 @@ def test_production_google_requires_shared_drive_id() -> None:
             google_client_secret="client-secret",
             google_redirect_uri="https://dashboard.example/api/google/oauth/callback",
         )
+
+
+def test_hanmail_is_a_fifth_account_slot_with_daum_defaults() -> None:
+    from app.main import _mail_accounts
+
+    settings = make_settings(
+        mail_hanmail_enabled=True,
+        mail_hanmail_user="ceo@hanmail.example",
+        mail_hanmail_password="apppassword1",
+    )
+    accounts = _mail_accounts(settings)
+    assert [a.name for a in accounts] == ["hanmail"]
+    assert (accounts[0].host, accounts[0].port) == ("imap.daum.net", 993)
+
+    # 비밀번호 없이 켜면 다른 계정과 똑같이 시작을 거부한다.
+    with pytest.raises(ValidationError, match="한메일 메일을 활성화하려면"):
+        make_settings(mail_hanmail_enabled=True, mail_hanmail_user="ceo@hanmail.example")

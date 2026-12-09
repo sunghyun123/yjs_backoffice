@@ -112,7 +112,7 @@ class OnlineUser(BaseModel):
     at: datetime
 
 
-MailAccountName = Literal["daou", "gmail", "gmail_work", "naver"]
+MailAccountName = Literal["daou", "gmail", "gmail_work", "naver", "hanmail"]
 
 
 class MailItem(BaseModel):

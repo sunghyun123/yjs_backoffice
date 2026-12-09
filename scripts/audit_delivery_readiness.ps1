@@ -182,7 +182,7 @@ if ($indexPath -and $wikiIndexPath) {
 }
 Add-Check "Dashboard and wiki share one work-log index" $sharedIndexReady
 
-$mailPrefixes = @("DAOU", "GMAIL", "NAVER")
+$mailPrefixes = @("DAOU", "GMAIL", "GMAIL_WORK", "NAVER", "HANMAIL")
 $allMailEnabled = $true
 foreach ($mailPrefix in $mailPrefixes) {
     $mailUser = Get-DotEnvValue $dashboardEnv "MAIL_${mailPrefix}_USER"
@@ -286,7 +286,7 @@ if ($loopbackOnly -and $allowedUsers.Count -gt 0) {
             $allMailEnabled -and
             $dashboard.mail.fetched_at -and
             -not $dashboard.mail.stale -and
-            (@("daou", "gmail", "naver") | Where-Object { $_ -notin $mailAccountKeys }).Count -eq 0 -and
+            (@("daou", "gmail", "gmail_work", "naver", "hanmail") | Where-Object { $_ -notin $mailAccountKeys }).Count -eq 0 -and
             $mailCountSum.Sum -eq $dashboard.mail.unread_total
         )
         $googleReady = -not $googleEnabled -or (
