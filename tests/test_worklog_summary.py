@@ -281,3 +281,22 @@ def test_receiver_accepts_schema_2(tmp_path: Path) -> None:
     target = tmp_path / "w" / "web_worklog.json"
     module.receive(json.dumps(payload_v2([])).encode("utf-8"), target)
     assert json.loads(target.read_text(encoding="utf-8"))["schema"] == 2
+
+
+def test_long_summary_is_clipped_with_ellipsis_not_silently() -> None:
+    from app.worklog_summary import MAX_TEXT_LENGTH, clip
+
+    assert clip("짧은 요약했습니다.") == "짧은 요약했습니다."
+    clipped = clip("가" * (MAX_TEXT_LENGTH + 30))
+    assert len(clipped) == MAX_TEXT_LENGTH and clipped.endswith("…")
+
+
+def test_prompt_version_change_regenerates_same_titles(monkeypatch) -> None:
+    import app.worklog_summary as module
+
+    gen = FakeGenerator()
+    rt, _ = runtime(run([[at(9, 0), 10, 1, "a1", 0, 0, None, "관로 굴착"]]), gen)
+    rt.tick(kst(9, 10))
+    monkeypatch.setattr(module, "PROMPT_VERSION", "next")
+    rt.tick(kst(9, 41))  # 제목은 그대로지만 지시문이 바뀌었다 → 30분 간격 뒤 한 번 다시
+    assert len(gen.calls) == 2
