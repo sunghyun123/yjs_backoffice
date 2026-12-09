@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 # 보낸 사람 헤더를 한 번에 읽는 메일 수. 명령 한 줄 길이를 서버 한도 안에 두려고 나눈다.
 _FROM_FETCH_CHUNK = 100
 _UID_IN_FETCH = re.compile(rb"UID (\d+)")
+# 광고 메일 표시. 정보통신망법상 광고 메일은 제목 맨 앞에 "(광고)"를 붙인다(2026-12-09 사용자 요청:
+# 제목에 "(광고)"가 들어가면 화면에서 뺀다). 괄호 안 공백 정도만 허용하고 "[광고]" 등 다른 모양은 보지 않는다.
+_AD_SUBJECT = re.compile(r"\(\s*광고\s*\)")
+
+
+def is_ad_subject(subject: str) -> bool:
+    return bool(_AD_SUBJECT.search(subject))
 
 
 def _is_excluded_sender(address: str, domains: tuple[str, ...]) -> bool:
@@ -109,8 +116,10 @@ class MailCollector:
         self._timeout_seconds = timeout_seconds
         self._imap_factory = imap_factory
         self._date_parse_failures = 0
-        # 계정 이름 -> (UIDVALIDITY, {UID: 사내 발신이냐}). 한 프로세스 안에서만 살아 재시작 후 첫 주기는 전부 읽는다.
-        self._sender_verdicts: dict[str, tuple[bytes, dict[bytes, bool]]] = {}
+        # 계정 이름 -> (UIDVALIDITY, {UID: 판정}). 판정 = "sender"(사내 발신) | "ad"(광고 제목) | None(보임).
+        # 한 프로세스 안에서만 살아 재시작 후 첫 주기는 전부 읽는다.
+        self._sender_verdicts: dict[str, tuple[bytes, dict[bytes, str | None]]] = {}
+        self._ad_hidden = 0
 
     @property
     def configured(self) -> bool:
@@ -122,6 +131,7 @@ class MailCollector:
 
         fetched_at = datetime.now(self._timezone)
         self._date_parse_failures = 0
+        self._ad_hidden = 0
         unread_by_account: dict[str, int] = {}
         items: list[MailItem] = []
         failed_accounts: list[str] = []
@@ -164,6 +174,7 @@ class MailCollector:
                     for domain in self._excluded_sender_domains.get(account.name, ())
                 }
             ),
+            excluded_ad_count=self._ad_hidden,
         )
 
     def _collect_account(self, account: MailAccount) -> tuple[int, list[MailItem]]:
@@ -180,16 +191,16 @@ class MailCollector:
             if status != "OK":
                 raise ValueError("INBOX 선택 실패")
             excluded = self._excluded_sender_domains.get(account.name, ())
-            if excluded:
-                message_ids = self._unseen_without_excluded(connection, account.name, excluded)
-            else:
-                message_ids = self._search(connection, "UNSEEN")
+            # 모든 계정이 같은 길: 안 읽은 메일마다 보낸 사람·제목을 읽어 사내 발신·광고를 뺀다.
+            message_ids, ad_count = self._unseen_without_excluded(connection, account.name, excluded)
             # 개수와 목록이 같은 집합(message_ids)에서 나오므로 둘이 어긋나지 않는다.
             selected_ids = message_ids[-self._max_items_per_account :]
             items = [
-                self._fetch_header(connection, message_id, account, use_uid=bool(excluded))
+                self._fetch_header(connection, message_id, account, use_uid=True)
                 for message_id in reversed(selected_ids)
             ]
+            # 계정이 끝까지 성공했을 때만 더한다(실패한 계정의 광고 수가 화면 문구에 섞이지 않게).
+            self._ad_hidden += ad_count
             return len(message_ids), items
         finally:
             try:
@@ -212,8 +223,8 @@ class MailCollector:
         connection: ImapConnection,
         account_name: str,
         domains: tuple[str, ...],
-    ) -> list[bytes]:
-        """안 읽은 메일 UID 중 보낸 사람 주소가 제외 도메인이 아닌 것(오래된 순)."""
+    ) -> tuple[list[bytes], int]:
+        """(안 읽은 메일 UID 중 사내 발신(제외 도메인)도 광고 제목도 아닌 것(오래된 순), 광고로 뺀 수)."""
         # 다우 IMAP 실측(2026-12-08, 안 읽은 931통): ① NOT FROM은 에러 없이 무시한다(결과 931통
         # 그대로). ② SEARCH가 주는 일반 번호는 '검색 결과 안의 순번'(1~931)이라 FETCH의 메일 번호와
         # 맞지 않는다 → 이 계정은 UID로만 검색·조회한다. 검색 조건이 서버마다 다르게 해석될 수 있어
@@ -236,7 +247,7 @@ class MailCollector:
             chunk = unknown[start : start + _FROM_FETCH_CHUNK]
             # BODY.PEEK: 헤더를 읽어도 읽음 표시가 남지 않는다(readonly SELECT와 이중 보호).
             status, data = connection.uid(
-                "FETCH", b",".join(chunk), "(BODY.PEEK[HEADER.FIELDS (FROM)])"
+                "FETCH", b",".join(chunk), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])"
             )
             if status != "OK":
                 raise ValueError("메일 보낸 사람 조회 실패")
@@ -249,12 +260,19 @@ class MailCollector:
                     continue
                 message = BytesParser(policy=policy.default).parsebytes(part[1])
                 _, address = parseaddr(decode_mime_header(message.get("From")))
-                verdicts[match.group(1)] = _is_excluded_sender(address.strip(), domains)
+                if _is_excluded_sender(address.strip(), domains):
+                    verdict: str | None = "sender"
+                elif is_ad_subject(decode_mime_header(message.get("Subject"))):
+                    verdict = "ad"
+                else:
+                    verdict = None
+                verdicts[match.group(1)] = verdict
         missing = sum(1 for uid in unseen if uid not in verdicts)
         if missing:
             # 응답에서 빠진 메일은 판정할 수 없다. 사내 메일이 섞일 수 있으니 실패로 알린다.
             raise ValueError(f"보낸 사람을 확인하지 못한 메일 {missing}건")
-        return [uid for uid in unseen if not verdicts[uid]]
+        ads = sum(1 for uid in unseen if verdicts[uid] == "ad")
+        return [uid for uid in unseen if verdicts[uid] is None], ads
 
     def _fetch_header(
         self,

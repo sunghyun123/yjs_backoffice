@@ -92,8 +92,14 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     assert "T00:00:00+09:00" in text
     assert "eventOverlapsDay(event, todayKey)" in text
     # v2 기능은 서랍으로 옮겨 유지
-    for marker in ('id="todoInput"', 'id="driveList"', 'id="googleConnectLink"', 'id="mailboxLink"'):
+    for marker in ('id="todoInput"', 'id="googleConnectLink"', 'id="mailboxLink"'):
         assert marker in text
+    # Drive는 2026-12-09 대표이사 요청으로 뺐다.
+    assert 'id="driveList"' not in text
+    # 직원별 한 일은 어제 하루, 서랍은 사람별 요약 한 줄만(시각 줄·세는 기준·명단 밖 흔적 없음).
+    assert "직원별 오늘 한 일" not in text
+    assert "어떻게 세나" not in text
+    assert "sessionText" not in text
     # 프로젝트 현황은 2026-12-08 사용자 요청으로 화면에서 뺐다(서버 수집은 유지)
     for removed in ('id="projectsCard"', 'data-detail="projects"', 'id="thinkwiseUpdated"', 'renderProjects('):
         assert removed not in text

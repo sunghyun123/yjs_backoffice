@@ -1,3 +1,4 @@
+import base64
 import imaplib
 import logging
 from datetime import datetime
@@ -31,13 +32,29 @@ class FakeImap:
 
     def fetch(self, message_set, message_parts):
         self.fetch_parts.append(message_parts)
+        return "OK", [(b"header", self._header()), b")"]
+
+    def _header(self) -> bytes:
         subject = "=?UTF-8?B?7YWM7Iqk7Yq4IOuplOydvA==?="
-        header = (
+        return (
             f"From: Example Sender <sender@example.test>\r\n"
             f"Subject: {subject}\r\n"
             f"Date: {self.date_header}\r\n\r\n"
         ).encode()
-        return "OK", [(b"header", header), b")"]
+
+    def response(self, code):
+        return code, [b"1"]
+
+    def uid(self, command, *args):
+        # 모든 계정이 UID로 검색·조회한다(사내·광고 판정). 일반 메일함 흉내: UID 1, 2.
+        if command == "SEARCH":
+            return self.search(*args)
+        message_set, parts = args
+        self.fetch_parts.append(parts)
+        data: list = []
+        for uid in message_set.split(b","):
+            data += [(b"1 (UID " + uid + b" BODY[...] {1}", self._header()), b")"]
+        return "OK", data
 
     def logout(self):
         return "BYE", [b"logout"]
@@ -162,12 +179,13 @@ class SenderImap(FakeImap):
         self.drop_from_fetch: set[bytes] = set()  # 응답에서 빠뜨릴 UID(서버 오동작 흉내)
         self.searches: list[tuple] = []
         self.sender_fetches: list[bytes] = []
+        self.subjects: dict[bytes, str] = {}
 
     def search(self, charset, *criteria):
-        raise AssertionError("제외 도메인 계정은 UID 검색만 써야 한다")
+        raise AssertionError("판정은 UID 검색만 써야 한다")
 
     def fetch(self, message_set, message_parts):
-        raise AssertionError("제외 도메인 계정은 UID 조회만 써야 한다")
+        raise AssertionError("판정은 UID 조회만 써야 한다")
 
     def response(self, code):
         return code, [self.validity]
@@ -177,13 +195,14 @@ class SenderImap(FakeImap):
             self.searches.append(tuple(arg for arg in args if arg is not None))
             return "OK", [b" ".join(self.senders)]
         message_set, parts = args
-        if "HEADER.FIELDS (FROM)" in parts:
+        if "HEADER.FIELDS (FROM SUBJECT)" in parts:
             self.sender_fetches.append(message_set)
             data: list = []
             for seq, uid in enumerate(message_set.split(b","), start=1):
                 if uid in self.drop_from_fetch:
                     continue
-                header = f"From: {self.senders[uid]}\r\n\r\n".encode()
+                subject = self.subjects.get(uid, "s")
+                header = f"From: {self.senders[uid]}\r\nSubject: {subject}\r\n\r\n".encode()
                 prefix = b"%d (UID %s BODY[HEADER.FIELDS (\"FROM\")] {%d}" % (seq, uid, len(header))
                 data += [(prefix, header), b")"]
             return "OK", data
@@ -272,13 +291,44 @@ def test_mail_collector_fails_account_when_sender_cannot_be_checked() -> None:
     assert snapshot.items == []
 
 
-def test_mail_collector_without_exclusion_keeps_plain_unseen_search() -> None:
-    fake = FakeImap()
+def test_mail_collector_hides_ad_subjects_from_count_and_list_on_every_account() -> None:
+    # 제외 도메인이 없는 계정(Gmail·네이버)도 제목의 "(광고)"로 뺀다. 개수·목록·광고 수가 같은 판정에서 나온다.
+    fake = SenderImap(_mixed_senders())
+    encoded = base64.b64encode("[안내] ( 광고 ) 쿠폰".encode()).decode()
+    fake.subjects = {
+        b"11": "(광고) 연말 특가",
+        b"14": f"=?UTF-8?B?{encoded}?=",  # MIME 인코딩된 제목·괄호 안 공백
+        b"15": "광고 문의 드립니다",  # 괄호 없는 '광고'는 업무 메일일 수 있어 남긴다
+    }
 
     snapshot = _daou_collector(fake, ()).collect()
 
+    assert snapshot.unread_by_account == {"daou": 3}
+    assert [item.sender for item in snapshot.items] == ["b@yec95.com", "Sub", "사내"]
+    assert snapshot.excluded_ad_count == 2
+    assert snapshot.excluded_sender_domains == []
+
+
+def test_mail_collector_counts_sender_exclusion_before_ad() -> None:
+    # 사내 발신이면서 광고 제목인 메일은 사내로 센다(광고 수에 이중으로 안 들어간다).
+    fake = SenderImap(_mixed_senders())
+    fake.subjects = {b"12": "(광고) 사내 공지", b"11": "(광고) 외부"}
+
+    snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+
     assert snapshot.unread_by_account == {"daou": 2}
-    assert len(snapshot.items) == 2
+    assert snapshot.excluded_ad_count == 1
+
+
+def test_ad_count_is_not_added_when_account_fails() -> None:
+    fake = SenderImap(_mixed_senders())
+    fake.subjects = {b"11": "(광고) 외부"}
+    fake.drop_from_fetch = {b"13"}
+
+    snapshot = _daou_collector(fake, ()).collect()
+
+    assert snapshot.stale is True
+    assert snapshot.excluded_ad_count == 0
 
 
 def test_daou_excluded_sender_domains_are_normalized() -> None:

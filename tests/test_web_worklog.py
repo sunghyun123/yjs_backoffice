@@ -1,4 +1,6 @@
-"""직원별 오늘 한 일 — 작업자 판정·KST 경계·신선도 시험.
+"""직원별 한 일(어제 하루) — 작업자 판정·KST 경계·신선도 시험.
+
+TODAY(2026-12-08)는 '센 하루'다. 화면은 그 다음 날(12-09) 아침에 이 하루를 본다.
 
 자료는 실명·실제 맵이 아닌 가상 값이다(이 레포는 공개).
 """
@@ -30,11 +32,12 @@ def at(hh: int, mm: int, ss: float = 0.0, day: date = TODAY) -> str:
     return base.strftime("%Y-%m-%dT%H:%M:%S.%f")[:23]
 
 
-def payload(rows: list[list[object]], generated: str = "2026-12-08T18:00:00+09:00", **extra: object) -> dict:
+def payload(rows: list[list[object]], generated: str = "2026-12-09T00:10:00+09:00", **extra: object) -> dict:
     values = {
         "schema": 1,
         "generated_at": generated,
-        "day": generated[:10],
+        # 내보내기는 자정 뒤에 어제 하루를 보낸다 → 센 하루 = 생성 날짜의 전날.
+        "day": (date.fromisoformat(generated[:10]) - timedelta(days=1)).isoformat(),
         "row_fields": FIELDS,
         "rows": rows,
         "members": MEMBERS,
@@ -116,16 +119,27 @@ def test_bulk_is_judged_per_person() -> None:
 
 def test_kst_day_boundary_keeps_midnight_and_drops_yesterday() -> None:
     snap = run([
-        [at(23, 59, 59.999, day=date(2026, 12, 7)), 10, 1, "y1", 0, 0, None],  # 어제 마지막 순간
-        [at(0, 0, 0.0), 11, 1, "t1", 0, 0, None],                              # 오늘 첫 순간
+        [at(23, 59, 59.999, day=date(2026, 12, 7)), 10, 1, "y1", 0, 0, None],  # 그 전날 마지막 순간
+        [at(0, 0, 0.0), 11, 1, "t1", 0, 0, None],                              # 센 하루 첫 순간
     ])
     assert [p.name for p in snap.people] == ["직원B"]
     assert snap.total_rows == 1
 
 
+def test_day_end_boundary_keeps_last_moment_and_drops_next_midnight() -> None:
+    # 센 하루 23:59:59.999는 그 날 몫, 다음 날 00:00:00은 다음 날 몫(내일 아침 화면에 나온다).
+    snap = run([
+        [at(23, 59, 59.999), 10, 1, "e1", 0, 0, None],
+        [at(0, 0, 0.0, day=date(2026, 12, 9)), 11, 1, "n1", 0, 0, None],
+    ])
+    assert [p.name for p in snap.people] == ["직원A"]
+    assert snap.total_rows == 1
+
+
 def test_rows_after_generation_time_are_dropped() -> None:
+    # 하루가 끝나기 전에 만든 자료(시험 실행)라도 생성 시각 뒤의 행은 믿지 않는다.
     snap = summarize(
-        payload([[at(18, 30), 10, 1, "f1", 0, 0, None]], generated="2026-12-08T18:00:00+09:00"),
+        payload([[at(18, 30), 10, 1, "f1", 0, 0, None]], generated="2026-12-08T18:00:00+09:00", day="2026-12-08"),
         KST,
         today=TODAY,
     )
@@ -172,22 +186,48 @@ def test_unconfigured_path_is_not_configured() -> None:
 
 
 def test_fresh_file_is_ok_then_stale_after_max_age_keeps_last_success(tmp_path: Path) -> None:
-    path = write(tmp_path, payload([[at(9, 0), 10, 1, "g1", 0, 0, None]], generated="2026-12-08T09:10:00+09:00"))
+    path = write(tmp_path, payload([[at(9, 0), 10, 1, "g1", 0, 0, None]], generated="2026-12-09T09:10:00+09:00"))
     src = source(path)
-    ok = src.snapshot(datetime(2026, 12, 8, 9, 15, tzinfo=KST))
-    assert ok.status == "ok" and ok.people[0].branches == 1
-    stale = src.snapshot(datetime(2026, 12, 8, 9, 41, tzinfo=KST))
+    ok = src.snapshot(datetime(2026, 12, 9, 9, 15, tzinfo=KST))
+    assert ok.status == "ok" and ok.people[0].branches == 1 and ok.day == TODAY
+    stale = src.snapshot(datetime(2026, 12, 9, 9, 41, tzinfo=KST))
     assert stale.status == "failed"
     assert stale.people == []
-    assert stale.last_success_at == datetime(2026, 12, 8, 9, 10, tzinfo=KST)
+    assert stale.last_success_at == datetime(2026, 12, 9, 9, 10, tzinfo=KST)
 
 
-def test_yesterdays_file_after_midnight_is_waiting_not_todays_numbers(tmp_path: Path) -> None:
+def test_previous_days_file_after_midnight_is_waiting_not_yesterdays_numbers(tmp_path: Path) -> None:
+    # 12-09 00:03(자정 뒤 첫 집계 전): 남아 있는 파일은 12-08 00:00에 만든 12-07 하루 자료다.
     path = write(tmp_path, payload([[at(23, 0, day=date(2026, 12, 7)), 10, 1, "g", 0, 0, None]],
-                                   generated="2026-12-07T23:58:00+09:00"))
-    snap = source(path).snapshot(datetime(2026, 12, 8, 0, 3, tzinfo=KST))
+                                   generated="2026-12-08T23:58:00+09:00"))
+    snap = source(path).snapshot(datetime(2026, 12, 9, 0, 3, tzinfo=KST))
     assert snap.status == "waiting"
     assert snap.people == []
+
+
+def test_todays_partial_file_is_not_shown_as_yesterday(tmp_path: Path) -> None:
+    # 옛 내보내기(오늘 지금까지)가 남아 있으면 day가 오늘이라 어제 자리에 보이지 않는다.
+    path = write(tmp_path, payload([[at(9, 0, day=date(2026, 12, 9)), 10, 1, "g", 0, 0, None]],
+                                   generated="2026-12-09T09:10:00+09:00", day="2026-12-09"))
+    snap = source(path).snapshot(datetime(2026, 12, 9, 9, 15, tzinfo=KST))
+    assert snap.status == "waiting"
+    assert snap.day == date(2026, 12, 9)  # 받은 자료 날짜를 화면에 밝힌다(배포 누락 진단)
+    assert snap.people == []
+
+
+def test_exporter_window_is_yesterday_in_kst_whatever_the_clock_zone() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "web_worklog_export", Path(__file__).resolve().parent.parent / "scripts" / "web_worklog_export.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # KST 12-09 00:30 = UTC 12-08 15:30. UTC 순간으로 들어와도 KST 달력의 어제(12-08)를 센다.
+    utc_now = datetime(2026, 12, 8, 15, 30, tzinfo=ZoneInfo("UTC"))
+    start, end = module.target_window(utc_now)
+    assert (start, end) == (datetime(2026, 12, 8, tzinfo=KST), datetime(2026, 12, 9, tzinfo=KST))
+    assert module.target_window(datetime(2026, 12, 9, 23, 59, tzinfo=KST))[0] == datetime(2026, 12, 8, tzinfo=KST)
 
 
 def test_export_error_is_failed(tmp_path: Path) -> None:
@@ -207,10 +247,10 @@ def test_wrong_schema_is_failed(tmp_path: Path) -> None:
 def test_worklog_api_reads_export_file_without_titles(tmp_path: Path) -> None:
     path = write(tmp_path, payload([[at(9, 0), 10, 1, "g1", 0, 0, None]],
                                    generated=datetime.now(KST).replace(microsecond=0).isoformat()))
-    # 생성 시각을 '지금'으로 두었으므로 행 날짜도 오늘로 맞춘다.
+    # 생성 시각을 '지금'으로 두었으므로 행 날짜는 KST 어제로 맞춘다.
     data = json.loads(path.read_text(encoding="utf-8"))
-    today = datetime.now(KST).date()
-    data["rows"] = [[f"{today.isoformat()}T00:00:00.000", 10, 1, "g1", 0, 0, None]]
+    yesterday = datetime.now(KST).date() - timedelta(days=1)
+    data["rows"] = [[f"{yesterday.isoformat()}T09:00:00.000", 10, 1, "g1", 0, 0, None]]
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     settings = Settings(_env_file=None, app_demo_mode=True, sqlite_path=":memory:", worklog_export_path=str(path))
     with TestClient(create_app(settings)) as client:

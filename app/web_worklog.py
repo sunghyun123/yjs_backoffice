@@ -1,4 +1,7 @@
-"""직원별 오늘 한 일(요구 5) — 웹버전 서버가 내보낸 가지 변경 메타데이터를 사람별로 센다.
+"""직원별 한 일(요구 5) — 웹버전 서버가 내보낸 **어제(KST) 하루** 가지 변경 메타데이터를 사람별로 센다.
+
+2026-12-09 '오늘 지금까지' → '어제 하루'로 바꿨다(사용자 결정): 늦게 적는 직원이 대표이사 화면에서 늘 '기록 없음'으로
+보이지 않게, 출퇴근 카드처럼 끝난 하루를 아침에 한 번 본다.
 
 출처: 웹버전 서버(.15)의 `scripts/web_worklog_export.py`가 만든 JSON.
 이 모듈은 파일을 읽어 판정만 한다. DB에 붙지 않는다.
@@ -81,8 +84,8 @@ class WorklogSnapshot(BaseModel):
     day: date | None = None
     generated_at: datetime | None = None        # 이번 자료가 만들어진 시각(웹버전 서버 기준 KST)
     last_success_at: datetime | None = None     # 실패여도 마지막으로 성공한 자료의 시각
-    people: list[PersonWork] = Field(default_factory=list)       # 오늘 기록 있는 사람(개인 몫 많은 순)
-    no_record: list[str] = Field(default_factory=list)          # 오늘 기록 없음(웹버전 기준)
+    people: list[PersonWork] = Field(default_factory=list)       # 그 날 기록 있는 사람(개인 몫 많은 순)
+    no_record: list[str] = Field(default_factory=list)          # 그 날 기록 없음(웹버전 기준)
     unattributed_rows: int = 0  # 판정 불가로 세지 않은 행(삭제·한순간 사슬·대량 밖 제목 그대로 등)
     total_rows: int = 0
     # 명단 밖 맵이라 웹버전 서버에서 세지 않고 개수만 알려 온 것(흔적). 스키마 1이면 0.
@@ -211,8 +214,12 @@ def summarize(
     """내보낸 자료 하나를 화면용 요약으로 만든다. 날짜·신선도 판단은 load_snapshot이 한다."""
     generated_at = datetime.fromisoformat(str(payload["generated_at"]))
     day_start = datetime.combine(today, datetime.min.time(), tzinfo=tz)
-    # 받은 자료를 믿되 경계는 다시 자른다: KST 오늘 00:00 이상, 자료 생성 시각 이하.
-    rows = [r for r in _parse_rows(payload, tz) if day_start <= r.at <= generated_at + timedelta(seconds=1)]
+    # 받은 자료를 믿되 경계는 다시 자른다: 그 날 KST 00:00 이상, 다음 날 00:00 미만, 자료 생성 시각 이하.
+    day_end = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=tz)
+    rows = [
+        r for r in _parse_rows(payload, tz)
+        if day_start <= r.at < day_end and r.at <= generated_at + timedelta(seconds=1)
+    ]
     counted, runs, unattributed = classify(rows)
     maps = payload.get("maps") or {}
     names = {int(m["no"]): str(m["name"]) for m in payload.get("members", [])}
@@ -362,10 +369,14 @@ class WebWorklogSource:
         if payload.get("error"):
             return WorklogSnapshot(status="failed", message="웹버전 서버에서 조회에 실패했습니다.", generated_at=generated_at)
         day = date.fromisoformat(str(payload["day"]))
-        # 자료의 '오늘'이 지금의 KST 오늘과 다르면(자정 직후, 다음 집계 전) 어제 숫자를 오늘처럼 보이지 않는다.
-        if day != now.date():
+        # 자료의 하루가 지금 기준 KST 어제가 아니면(자정 직후 다음 집계 전이면 그저께 자료가 남아 있다)
+        # 그 숫자를 어제처럼 보이지 않는다.
+        if day != now.date() - timedelta(days=1):
             return WorklogSnapshot(
-                status="waiting", message="오늘(KST) 첫 집계를 기다리는 중입니다.", generated_at=generated_at
+                status="waiting", message="어제(KST) 하루 집계를 기다리는 중입니다.", generated_at=generated_at,
+                # 받은 자료의 날짜를 실어 보낸다: 아침까지 대기가 이어질 때 그 날짜가 오늘이면 .15 내보내기가
+                # 옛 방식(오늘 지금까지)이라는 뜻이다. status가 ok가 아니라 사람 목록·AI 요약에는 쓰이지 않는다.
+                day=day,
             )
         snapshot = summarize(payload, self._tz, today=day, exclude_member_nos=self._exclude)
         self._last_success_at = generated_at
@@ -382,8 +393,8 @@ class WebWorklogSource:
 
 
 def demo_payload(now: datetime) -> dict[str, Any]:
-    """개발 모드 가상 자료(실명 아님)."""
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    """개발 모드 가상 자료(실명 아님). 운영과 같이 어제 하루 자료다."""
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
     rows: list[list[Any]] = []
 
     def at(minutes: float) -> str:
@@ -420,4 +431,6 @@ class DemoWorklogSource:
 
     def snapshot(self, now: datetime | None = None) -> WorklogSnapshot:
         current = (now or datetime.now(self._tz)).astimezone(self._tz)
-        return summarize(demo_payload(current), self._tz, today=current.date(), exclude_member_nos=self._exclude)
+        return summarize(
+            demo_payload(current), self._tz, today=current.date() - timedelta(days=1), exclude_member_nos=self._exclude
+        )

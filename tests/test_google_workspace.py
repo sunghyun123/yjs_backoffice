@@ -62,6 +62,7 @@ def test_google_collector_reads_current_week_and_recent_shared_drive_files() -> 
         refresh_interval_sec=300,
         configured=True,
         shared_drive_id="company-drive-id",
+        fetch_drive=True,
         json_getter=get_json,
         token_provider=lambda: "access-token",
     )
@@ -124,6 +125,7 @@ def test_google_collector_keeps_personal_drive_fallback_without_shared_drive_id(
         timezone=ZoneInfo("Asia/Seoul"),
         refresh_interval_sec=300,
         configured=True,
+        fetch_drive=True,
         json_getter=get_json,
         token_provider=lambda: "access-token",
     )
@@ -134,3 +136,31 @@ def test_google_collector_keeps_personal_drive_fallback_without_shared_drive_id(
     assert snapshot.drive_scope == "personal"
     assert drive_query["corpora"] == ["user"]
     assert "driveId" not in drive_query
+
+
+def test_google_collector_skips_drive_by_default() -> None:
+    # 화면에서 Drive를 뺐으므로 기본은 조회하지 않는다: Drive 장애가 일정까지 실패로 만들지 않게.
+    calls: list[str] = []
+
+    def get_json(url: str, _token: str) -> dict[str, object]:
+        calls.append(url)
+        if "/drive/" in url:
+            raise AssertionError("Drive를 조회하면 안 된다")
+        return {"items": []}
+
+    collector = GoogleWorkspaceCollector(
+        client_id="client",
+        client_secret="secret",
+        refresh_token="refresh",
+        timezone=ZoneInfo("Asia/Seoul"),
+        refresh_interval_sec=300,
+        configured=True,
+        shared_drive_id="company-drive-id",
+        json_getter=get_json,
+        token_provider=lambda: "access-token",
+    )
+
+    snapshot = collector.collect()
+
+    assert snapshot.files == []
+    assert len(calls) == 1 and "/calendar/" in calls[0]

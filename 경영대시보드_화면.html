@@ -167,7 +167,6 @@
   .todo-delete { border: 0; background: none; color: var(--text-faint); cursor: pointer; }
   .todo-delete:hover { color: var(--red); }
 
-  .criteria { margin-top: 18px; color: var(--text-soft); font-size: 13px; }
   .item-meta { color: var(--text-faint); font-size: 12px; }
   .work-list .k { width: 72px; color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .work-list li.is-none .k, .work-list li.is-none .v { color: var(--text-faint); font-weight: 400; }
@@ -235,7 +234,7 @@
       <div class="card-head"><h2>오늘 일정</h2><span class="meta">Google 캘린더</span></div>
       <div class="big" id="calendarBig"><strong class="tabular" id="calendarCount">…</strong><span id="calendarBigNote">불러오는 중</span></div>
       <ul class="list" id="calendarCardList"></ul>
-      <span class="card-foot" id="calendarFoot">전체 일정 · Drive · 할 일 ›</span>
+      <span class="card-foot" id="calendarFoot">전체 일정 · 할 일 ›</span>
     </button>
 
     <!-- 안 읽은 메일: 사내 발신 제외 -->
@@ -256,10 +255,10 @@
       <p class="att-foot" id="attFoot">'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)</p>
     </div>
 
-    <!-- 요구 5: 직원별 오늘 한 일 (세션 5·6) -->
+    <!-- 요구 5: 직원별 한 일 — 어제(KST) 하루 (2026-12-09 오늘→어제, 출퇴근 카드와 같은 기준) -->
     <!-- 웹버전 서버가 보낸 집계(/api/worklog). 사람마다 AI 한 줄 요약 + 건수. 가지 제목 자체는 응답에 없다 -->
     <button type="button" class="card span-2" data-detail="worklog" id="worklogCard">
-      <div class="card-head"><h2>직원별 오늘 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
+      <div class="card-head"><h2 id="worklogTitle">직원별 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
       <div class="big" id="worklogBig"><strong class="tabular" id="worklogCount">…</strong><span id="worklogBigNote">불러오는 중</span></div>
       <ul class="list work-list" id="worklogCardList"></ul>
       <span class="card-foot">사람별 상세 ›</span>
@@ -272,7 +271,7 @@
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
   <button type="button" class="close" id="drawerClose">닫기</button>
 
-  <!-- 오늘 일정 서랍 = v2 Google 탭 (일정·Drive·할 일) -->
+  <!-- 오늘 일정 서랍 = 일정·할 일 (Drive는 2026-12-09 대표이사 요청으로 뺌) -->
   <section data-section="calendar" hidden>
     <h2 id="calendarTitle">오늘 일정</h2>
     <p class="sub" id="calendarSub">Google 캘린더</p>
@@ -281,9 +280,6 @@
     <ul class="rows" id="calendarWeekRows"></ul>
     <p class="status-line" id="googleStatus" role="status" aria-live="polite"></p>
     <p class="status-line"><a id="googleConnectLink" href="/api/google/oauth/start" hidden>Google 계정 연결</a></p>
-
-    <h3 id="driveTitle">회사 공유 Drive 최근 수정 파일</h3>
-    <ul class="rows" id="driveList"></ul>
 
     <h3>할 일 <span class="tabular" id="todoCount"></span></h3>
     <form class="todo-add" id="todoForm">
@@ -295,23 +291,14 @@
     <p class="status-line" id="todoStatus" role="status" aria-live="polite">완료하면 목록에서 자동으로 정리됩니다.</p>
   </section>
 
-  <!-- 직원별 오늘 한 일 서랍: AI 요약 한 줄 + 건수·맵 이름·시각 -->
+  <!-- 직원별 한 일 서랍: 사람마다 건수 + AI 요약 한 줄만(2026-12-09 대표이사 보고용으로 시각 줄·세는 기준을 뺌) -->
   <section data-section="worklog" hidden>
-    <h2>직원별 오늘 한 일</h2>
+    <h2 id="worklogDrawerTitle">직원별 한 일</h2>
     <p class="sub" id="worklogSub">씽크와이즈 웹버전 기준</p>
     <div id="worklogPeople"></div>
-    <h3>오늘 기록 없음 <span class="tabular" id="worklogNoneCount"></span></h3>
+    <h3>기록 없음 <span class="tabular" id="worklogNoneCount"></span></h3>
     <p class="status-line" id="worklogNone"></p>
     <p class="status-line" id="worklogTrace"></p>
-    <details class="criteria"><summary>어떻게 세나</summary>
-      <p>씽크와이즈 <strong>웹버전</strong>의 가지 변경 기록만 봅니다(설치형 씽크와이즈로 일한 것은 잡히지 않습니다).
-        '가지 N건'은 <strong>혼자 만든 새 가지</strong>와 <strong>제목을 고친 가지</strong>만 셉니다.
-        붙여넣기·이동·삭제는 기록에 원래 작성자 이름이 남아 누가 했는지 알 수 없어 세지 않습니다.
-        같은 사람이 1분 안에 20행 이상 바꾼 것은 '대량 정리 1회'로 따로 적고, 그 사람이 했는지는 추정입니다.
-        오늘 = 한국 시간 00:00부터 지금까지.
-        한 줄 요약은 <strong>센 가지의 제목만</strong> AI(Anthropic)에 보내 만듭니다(이름·맵 이름은 보내지 않음).
-        같은 사람은 30분에 한 번까지만 다시 만들므로, 그 사이 생긴 가지는 '요약 이후 변경 있음'으로 표시됩니다.
-        명단에 있는 직원 이름으로 시작하는 맵만 셉니다.</p></details>
   </section>
 
   <!-- 메일 서랍 -->
@@ -488,8 +475,7 @@
         setText('googleUpdated', '연결 필요');
         replaceRows('calendarTodayRows', [], reason);
         replaceRows('calendarWeekRows', [], reason);
-        replaceRows('driveList', [], reason);
-        setGoogleStatus('Calendar 일정과 Drive 파일 메타데이터만 읽습니다.');
+        setGoogleStatus('Calendar 일정만 읽습니다.');
         return;
       }
 
@@ -518,7 +504,7 @@
       if (stale && !covers) cardRows.push(noteRow('마지막 자료에 오늘 일정이 없습니다.'));
       else if (stale && todayEvents.length) cardRows.unshift(noteRow(`${timeText(fetchedAt)} 기준 마지막 자료`));
       const hidden = fillList('calendarCardList', cardRows, { stale: stale && todayEvents.length > 0 });
-      setText('calendarFoot', hidden ? `+${hidden}건 더 · 전체 일정 · Drive · 할 일 ›` : '전체 일정 · Drive · 할 일 ›');
+      setText('calendarFoot', hidden ? `+${hidden}건 더 · 전체 일정 · 할 일 ›` : '전체 일정 · 할 일 ›');
 
       const sub = document.getElementById('calendarSub');
       sub.classList.toggle('is-failed', stale);
@@ -539,27 +525,9 @@
         return drawerRow(when, event.title);
       }), '이번 주 남은 일정이 없습니다.');
 
-      renderDrive(data);
       if (stale) setGoogleStatus('Google 갱신에 실패해 마지막 성공 자료를 보여 줍니다.', true);
       else if (googleCallbackResult === 'connected') setGoogleStatus('Google 계정 연결이 완료되었습니다.');
       else setGoogleStatus(`Google · ${timeText(fetchedAt)} 갱신`);
-    }
-
-    function renderDrive(data) {
-      const sharedDrive = data.drive_scope === 'shared';
-      setText('driveTitle', sharedDrive ? '회사 공유 Drive 최근 수정 파일' : '내 Drive 최근 수정 파일');
-      const rows = [];
-      (data.files || []).forEach((file) => {
-        let url;
-        try { url = new URL(file.open_url); } catch (_error) { return; }
-        if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') return;
-        const link = el('a', '', `${file.name} ↗`);
-        link.href = url.href;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        rows.push(drawerRow(`${dateText(file.modified_at)} ${timeText(file.modified_at)}`, link));
-      });
-      replaceRows('driveList', rows, '최근 수정 파일이 없습니다.');
     }
 
     function setGoogleStatus(message, isError = false) {
@@ -729,7 +697,10 @@
         counts[label] = (counts[label] || 0) + Number(count || 0);
       });
       const excluded = (mail.excluded_sender_domains || []).map((domain) => `@${domain}`).join(', ');
-      setText('mailCardMeta', excluded ? `사내(${excluded}) 제외` : '');
+      // 화면에서 뺀 것은 숨기지 않고 밝힌다: 다우·Gmail 화면의 안 읽은 수와 다른 이유.
+      const adCount = Number(mail.excluded_ad_count || 0);
+      const hiddenNote = [excluded ? `사내(${excluded})` : '', adCount ? `광고 ${adCount}통` : ''].filter(Boolean).join(' · ');
+      setText('mailCardMeta', hiddenNote ? `${hiddenNote} 제외` : '');
       const total = Number(mail.unread_total || 0);
       const split = Object.entries(counts).map(([label, count]) => `${label} ${count}`).join(' · ');
 
@@ -753,7 +724,7 @@
       sub.textContent = failed
         ? `불러오지 못함 · ${lastSuccessText(fetchedAt)} · 아래는 그때 자료`
         : notConnected ? '메일 계정이 아직 연결되지 않았습니다.'
-        : `${Object.keys(byAccount).length}개 계정 통합${excluded ? ` · 사내(${excluded}) 제외` : ''} · 최신순 최대 10통 · ${timeText(fetchedAt)} 갱신`;
+        : `${Object.keys(byAccount).length}개 계정 통합${hiddenNote ? ` · ${hiddenNote} 제외` : ''} · 최신순 최대 10통 · ${timeText(fetchedAt)} 갱신`;
       document.getElementById('mailRows').classList.toggle('is-stale', failed);
       replaceRows('mailRows', items.map((item) => {
         const label = (accountMeta[item.account] || [item.account])[0];
@@ -805,16 +776,8 @@
       }
     }
 
-    // ── 직원별 오늘 한 일 (/api/worklog) ─────────────────────
+    // ── 직원별 한 일 (/api/worklog) — 어제(KST) 하루 ─────────────────────
     let lastWorklog = null;
-    function sessionText(s) {
-      const span = timeText(s.start) === timeText(s.end) ? timeText(s.start) : `${timeText(s.start)}–${timeText(s.end)}`;
-      if (s.bulk_rows) return [span, `${s.map_name} · 대량 정리 ${s.bulk_rows}행 (작업자 추정)`];
-      const parts = [];
-      if (s.new) parts.push(`새 가지 ${s.new}`);
-      if (s.edited) parts.push(`제목 수정 ${s.edited}`);
-      return [span, `${s.map_name} · ${parts.join(' · ')}`];
-    }
     function countText(p) {
       const parts = [`가지 ${p.branches}건`];
       if (p.bulk_runs) parts.push(`대량 정리 ${p.bulk_runs}회`);
@@ -836,19 +799,27 @@
       }
       return box;
     }
+    // 대기 중일 때 받은 자료의 날짜. 아침까지 '받은 자료 오늘 날짜'로 남아 있으면 웹버전 서버 내보내기가 옛 방식이다.
+    function receivedDayText(data) {
+      return data.day ? ` · 받은 자료 ${dayLabel(data.day)}` : '';
+    }
     function renderWorklog(data, unreachable = false) {
       const status = unreachable ? 'failed' : data.status;
       const people = data.people || [];
       const none = data.no_record || [];
+      // 제목에 그 하루의 날짜를 박는다: 어느 날 기록인지가 보여야 오늘로 오인하지 않는다(출퇴근 카드와 같은 규칙).
+      const title = status === 'ok' && data.day ? `직원별 한 일 ${dayLabel(data.day)}` : '직원별 한 일';
+      setText('worklogTitle', title);
+      setText('worklogDrawerTitle', title);
       const meta = document.getElementById('worklogMeta');
-      meta.textContent = data.generated_at && status === 'ok' ? `웹버전 · ${timeText(data.generated_at)} 집계` : '씽크와이즈 웹버전';
+      meta.textContent = status === 'ok' ? '씽크와이즈 웹버전 · 전날 기준' : '씽크와이즈 웹버전';
       const rows = [];
       if (status === 'not_configured') {
         setBig('worklog', 'waiting', '준비 중', '웹버전 집계 연결 전');
       } else if (status === 'waiting') {
-        setBig('worklog', 'waiting', '집계 대기', `오늘(KST) 첫 집계 전 · ${lastSuccessText(data.last_success_at)}`);
+        setBig('worklog', 'waiting', '집계 대기', `어제 하루 집계 전${receivedDayText(data)} · ${lastSuccessText(data.last_success_at)}`);
       } else if (status === 'failed') {
-        // 0명으로 채우지 않는다: 실패와 '오늘 아무도 안 함'을 섞지 않는다.
+        // 0명으로 채우지 않는다: 실패와 '아무도 안 함'을 섞지 않는다.
         setBig('worklog', 'failed', '불러오지 못함', lastSuccessText(data.last_success_at));
       } else {
         setBig('worklog', 'ok', `${people.length}명`, `기록 있음 · 기록 없음 ${none.length}명 (웹버전 기준)`);
@@ -858,7 +829,7 @@
           rows.push(row);
         });
         // 기록 없는 직원도 빼지 않는다. 카드에서는 한 줄로 묶고 이름 전체는 서랍에 둔다.
-        if (none.length) rows.push(cardRow(`${none.length}명`, `오늘 기록 없음(웹버전 기준) · ${none.join(', ')}`, 'is-none'));
+        if (none.length) rows.push(cardRow(`${none.length}명`, `기록 없음(웹버전 기준) · ${none.join(', ')}`, 'is-none'));
         if (!rows.length) rows.push(noteRow('회원 목록이 비어 있습니다.'));
       }
       const list = document.getElementById('worklogCardList');
@@ -866,10 +837,11 @@
       // 카드 높이를 넘는 줄은 상세 서랍에서 본다(목록은 overflow:hidden).
 
       setText('worklogSub', status === 'ok'
-        ? `씽크와이즈 웹버전 기준 · ${timeText(data.generated_at)} 집계 · 오늘 00:00부터`
+        ? `씽크와이즈 웹버전 기준 · ${dayLabel(data.day)} 하루(00:00~24:00)`
         : status === 'failed' ? `불러오지 못함 · ${lastSuccessText(data.last_success_at)}`
-        : status === 'waiting' ? '오늘(KST) 첫 집계를 기다리는 중입니다.' : '웹버전 집계가 아직 연결되지 않았습니다.');
+        : status === 'waiting' ? `어제 하루 집계를 기다리는 중입니다${receivedDayText(data)}.` : '웹버전 집계가 아직 연결되지 않았습니다.');
       document.getElementById('worklogSub').classList.toggle('is-failed', status === 'failed');
+      // 서랍: 사람마다 이름·건수 + 요약 한 줄만. 시각별 줄은 대표이사 화면에서 뺐다(API에는 남아 있음).
       const box = document.getElementById('worklogPeople');
       box.replaceChildren(...(status === 'ok' ? people : []).map((p) => {
         const wrap = el('div', 'work-person');
@@ -878,18 +850,14 @@
         const summary = el('p', 'work-summary');
         summary.append(summaryNode(p));
         summary.querySelector('.count')?.remove();
-        const list = el('ul', 'rows');
-        list.replaceChildren(...p.sessions.map((s) => { const [t, main] = sessionText(s); return drawerRow(t, main); }));
-        wrap.append(head, summary, list);
+        wrap.append(head, summary);
         return wrap;
       }));
       setText('worklogNoneCount', status === 'ok' ? `${none.length}명` : '');
       setText('worklogNone', status === 'ok' ? (none.join(', ') || '없음') : '—');
-      // 흔적: 명단 밖 맵은 세지 않았다는 것과, 명단 이름이 회원 목록에 없다는 것(오타·개명)을 숨기지 않는다.
-      const trace = [];
-      if (status === 'ok' && data.excluded_maps) trace.push(`명단 밖 맵 ${data.excluded_maps}곳 ${data.excluded_rows}행은 세지 않음`);
-      if (status === 'ok' && (data.roster_unmatched || []).length) trace.push(`명단에 있으나 웹버전 회원에서 못 찾음: ${data.roster_unmatched.join(', ')}`);
-      setText('worklogTrace', trace.join(' · '));
+      // 설정 고장 신호만 남긴다: 명단 이름이 웹버전 회원에서 안 보이면(오타·개명) 그 사람은 '기록 없음'에도 안 나온다.
+      const unmatched = status === 'ok' ? (data.roster_unmatched || []) : [];
+      setText('worklogTrace', unmatched.length ? `명단에 있으나 웹버전 회원에서 못 찾음: ${unmatched.join(', ')}` : '');
     }
     async function loadWorklog() {
       try {

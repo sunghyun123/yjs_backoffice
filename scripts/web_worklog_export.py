@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""씽크와이즈 웹버전 서버(.15)에서 '오늘(KST) 가지 변경 메타데이터'를 JSON으로 내보낸다.
+"""씽크와이즈 웹버전 서버(.15)에서 '어제(KST) 하루 가지 변경 메타데이터'를 JSON으로 내보낸다.
+
+- **어제 기준 (2026-12-09 사용자 결정):** 직원마다 씽크와이즈를 적는 시간대가 달라(대표이사 퇴근 뒤에 몰아 적는 사람도
+  있다) '오늘 지금까지'는 늦게 적는 사람을 계속 '일 안 한 사람'으로 보이게 한다. 그래서 출퇴근 카드처럼 **끝난 하루**
+  (어제 KST 00:00 이상 ~ 오늘 00:00 미만)를 센다. 10분마다 같은 하루를 다시 보내므로 자정 뒤 첫 실행부터 하루 종일 같다.
 
 - 실행 위치: 웹버전 서버의 yjsops 계정. DB 접속은 `mariadb` CLI + `~/.my.cnf`(조회 전용 계정 yjs_ro).
   SELECT만 실행한다. 표준 라이브러리만 쓴다(서버에 패키지를 설치하지 않는다).
@@ -139,14 +143,22 @@ def filter_to_roster(
     return rows, {"maps": len(excluded_maps), "rows": excluded_rows}
 
 
+def target_window(now: datetime) -> tuple[datetime, datetime]:
+    """센 하루 = 어제(KST) 00:00 이상 ~ 오늘(KST) 00:00 미만. now는 KST로 바꿔 달력을 읽는다(서버 시간대와 무관)."""
+    today_start = now.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0)
+    # 날짜를 하루 빼고 자정을 다시 붙인다(서머타임 없는 KST라 24시간 빼기와 같지만 의도를 드러낸다).
+    day_start = datetime.combine(today_start.date() - timedelta(days=1), datetime.min.time(), tzinfo=KST)
+    return day_start, today_start
+
+
 def build(now: datetime) -> dict[str, object]:
-    # 오늘 = KST 00:00 ~ 지금. DB의 CURDATE()/NOW()에 기대지 않고 이 스크립트가 KST로 정한 리터럴을 넘긴다.
+    # 어제 하루(KST). DB의 CURDATE()/NOW()에 기대지 않고 이 스크립트가 KST로 정한 리터럴을 넘긴다.
     # (DB는 time_zone=SYSTEM(KST)이라 저장값이 KST 벽시계 시각이다 — 2026-12-08 확인)
     # his_reg_dttm 범위로 읽는다: indx(기본키) 순서는 시각 순서가 아니다(기획서 v3 3.1 조건 4).
     roster = read_roster(ROSTER_PATH)
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start, day_end = target_window(now)
     start = day_start.strftime("%Y-%m-%d %H:%M:%S")
-    end = (now + timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+    end = day_end.strftime("%Y-%m-%d %H:%M:%S")
     rows_sql = f"""
 SELECT DATE_FORMAT(h.his_reg_dttm, '%Y-%m-%dT%H:%i:%s.%f'), IFNULL(h.editor, ''), h.Fno, IFNULL(h.guid, ''),
        h.history, IFNULL(h.del_yn, 'N'),
@@ -159,7 +171,7 @@ SELECT DATE_FORMAT(h.his_reg_dttm, '%Y-%m-%dT%H:%i:%s.%f'), IFNULL(h.editor, '')
 """
     raw = run_sql(rows_sql, 8)
     if len(raw) > MAX_ROWS:
-        raise RuntimeError(f"오늘 행이 {MAX_ROWS}행을 넘었습니다")
+        raise RuntimeError(f"하루 행이 {MAX_ROWS}행을 넘었습니다")
     fnos = sorted({int(r[2]) for r in raw})
     # 회원은 번호·이름 두 칼럼만 읽는다(비밀번호·전화 칼럼 금지).
     members = {
@@ -200,7 +212,7 @@ def main() -> int:
             "schema": SCHEMA,
             "source": "thinkwise-web",
             "generated_at": now.isoformat(timespec="seconds"),
-            "day": now.date().isoformat(),
+            "day": target_window(now)[0].date().isoformat(),
             "error": str(exc)[:200],
         }
         json.dump(payload, sys.stdout, ensure_ascii=False, separators=(",", ":"))

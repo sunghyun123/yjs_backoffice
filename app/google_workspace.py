@@ -47,6 +47,7 @@ class GoogleWorkspaceCollector:
         refresh_interval_sec: int,
         configured: bool,
         shared_drive_id: str = "",
+        fetch_drive: bool = False,
         json_getter: JsonGetter | None = None,
         token_provider: TokenProvider | None = None,
     ) -> None:
@@ -57,6 +58,9 @@ class GoogleWorkspaceCollector:
         self._refresh_interval_sec = refresh_interval_sec
         self._configured = configured
         self._shared_drive_id = shared_drive_id.strip()
+        # 2026-12-09 대표이사 요청으로 화면에서 Drive를 뺐다("헷갈린다"). 화면에 없는 Drive 조회가 실패해
+        # 일정까지 '불러오지 못함'이 되지 않도록 기본값은 조회하지 않음. 되살릴 때를 위해 코드와 권한 범위는 둔다.
+        self._fetch_drive = fetch_drive
         self._json_getter = json_getter or _get_json
         self._token_provider = token_provider
 
@@ -86,7 +90,7 @@ class GoogleWorkspaceCollector:
 
         token = self._token_provider() if self._token_provider else self._access_token()
         events = self._fetch_events(token, week_start, week_end, now.date())
-        files = self._fetch_files(token)
+        files = self._fetch_files(token) if self._fetch_drive else []
         return GoogleWorkspaceSnapshot(
             configured=True,
             authorized=True,

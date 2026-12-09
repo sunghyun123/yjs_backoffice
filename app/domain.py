@@ -134,6 +134,8 @@ class MailSnapshot(BaseModel):
     # 실제로 적용한 보낸 사람 제외 도메인. 화면이 "사내 메일 제외"를 이 값으로 밝혀,
     # 다우 화면의 안 읽은 수와 다른 이유를 사용자가 알 수 있게 한다.
     excluded_sender_domains: list[str] = Field(default_factory=list)
+    # 제목에 "(광고)"가 있어 뺀 안 읽은 메일 수(전 계정 합). 사내 제외와 같은 이유로 화면에 밝힌다.
+    excluded_ad_count: int = 0
 
 
 class MailMessage(BaseModel):

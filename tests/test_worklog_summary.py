@@ -1,4 +1,4 @@
-"""직원별 오늘 한 일 — 명단 거르기(스키마 2)·AI 한 줄 요약 시험.
+"""직원별 한 일(어제 하루) — 명단 거르기(스키마 2)·AI 한 줄 요약 시험.
 
 자료는 실명·실제 맵이 아닌 가상 값이다(이 레포는 공개).
 """
@@ -38,11 +38,11 @@ def at(hh: int, mm: int, ss: float = 0.0) -> str:
     return base.strftime("%Y-%m-%dT%H:%M:%S.%f")[:23]
 
 
-def payload_v2(rows: list[list[object]], generated: str = "2026-12-08T18:00:00+09:00") -> dict:
+def payload_v2(rows: list[list[object]], generated: str = "2026-12-09T00:10:00+09:00") -> dict:
     return {
         "schema": 2,
         "generated_at": generated,
-        "day": generated[:10],
+        "day": (date.fromisoformat(generated[:10]) - timedelta(days=1)).isoformat(),  # 자정 뒤 어제 하루
         "row_fields": FIELDS_V2,
         "rows": rows,
         "members": MEMBERS,
@@ -87,7 +87,8 @@ def test_titles_come_only_from_counted_rows() -> None:
 
 def test_titles_never_leave_through_api(tmp_path: Path) -> None:
     now = datetime.now(KST).replace(microsecond=0)
-    data = payload_v2([[f"{now.date().isoformat()}T00:00:00.000", 10, 1, "a1", 0, 0, None, "비밀스러운 가지 제목"]],
+    yesterday = now.date() - timedelta(days=1)
+    data = payload_v2([[f"{yesterday.isoformat()}T09:00:00.000", 10, 1, "a1", 0, 0, None, "비밀스러운 가지 제목"]],
                       generated=now.isoformat())
     path = tmp_path / "w.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -130,7 +131,8 @@ def runtime(snapshot: WorklogSnapshot, generator: FakeGenerator | None):
 
 
 def kst(hh: int, mm: int) -> datetime:
-    return datetime(2026, 12, 8, hh, mm, tzinfo=KST)
+    # 요약은 센 하루(12-08)의 다음 날 아침에 만든다.
+    return datetime(2026, 12, 9, hh, mm, tzinfo=KST)
 
 
 def test_summary_sends_titles_only_and_skips_unchanged() -> None:
@@ -192,7 +194,8 @@ def test_daily_cap_is_per_person() -> None:
 def test_not_ok_or_other_day_snapshot_is_not_summarized() -> None:
     gen = FakeGenerator()
     rt, holder = runtime(run([[at(9, 0), 10, 1, "a1", 0, 0, None, "관로 굴착"]]), gen)
-    rt.tick(datetime(2026, 12, 9, 9, 0, tzinfo=KST))   # 자료는 어제(12-08) 것
+    rt.tick(datetime(2026, 12, 8, 18, 0, tzinfo=KST))  # 그 날 당일(아직 하루가 안 끝남)
+    rt.tick(datetime(2026, 12, 10, 9, 0, tzinfo=KST))  # 이틀 뒤(그저께 자료)
     holder.snapshot = WorklogSnapshot(status="failed")
     rt.tick(kst(9, 10))
     assert gen.calls == []
