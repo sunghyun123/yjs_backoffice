@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경영 대시보드</title>
+<style>
+  /* 승인 목업 v3(경영대시보드_예시화면_v3.html) 배치에 실데이터를 연결한 서비스 화면.
+     v2의 Google 탭은 '오늘 일정' 서랍으로, 씽크와이즈 탭('프로젝트 현황')은 2026-12-08 화면에서 뺐다. */
+  :root {
+    --page: #f3f6fa; --surface: #ffffff; --surface-subtle: #f7f9fc;
+    --text: #172033; --text-soft: #5c667a; --text-faint: #7d879a;
+    --line: #e3e8f0; --line-strong: #d2d9e5;
+    --navy: #173f70; --blue: #2563a9; --blue-soft: #eaf2fc;
+    --green: #22835a; --green-soft: #e8f6ef;
+    --amber: #9a6700; --amber-soft: #fff5d8;
+    --red: #b4233b; --red-soft: #fff0f2;
+    --orange: #b44b23; --orange-soft: #fff0e9;
+    --purple: #7253a6; --purple-soft: #f3eefb;
+    --cyan: #167f91; --cyan-soft: #e6f5f7;
+    --shadow: 0 10px 30px rgba(24, 45, 77, 0.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #10151d; --surface: #171e28; --surface-subtle: #1c2531;
+      --text: #f3f6fb; --text-soft: #b7c0ce; --text-faint: #8f9aad;
+      --line: #293442; --line-strong: #3a4656;
+      --navy: #b7d7ff; --blue: #7cb6fb; --blue-soft: #1c3450;
+      --green: #70d5a7; --green-soft: #18372c;
+      --amber: #f2ca6b; --amber-soft: #3b3118;
+      --red: #ff8da0; --red-soft: #45222a;
+      --orange: #ffac86; --orange-soft: #46291f;
+      --purple: #c0a8eb; --purple-soft: #332946;
+      --cyan: #72cbd7; --cyan-soft: #19363c;
+      --shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: var(--blue); }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  [hidden] { display: none !important; }
+
+  .data-notice {
+    padding: 8px 20px; background: var(--surface-subtle); color: var(--text-soft);
+    text-align: center; font-size: 13px; font-weight: 650;
+  }
+  .data-notice.is-live { background: var(--green-soft); color: var(--green); }
+  .data-notice.is-demo { background: var(--amber-soft); color: var(--amber); }
+  .data-notice.is-stale { background: var(--red-soft); color: var(--red); }
+
+  .dashboard {
+    width: min(1560px, calc(100% - 32px)); margin: 0 auto; padding: 18px 0 20px;
+    display: grid; gap: 14px;
+  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .topbar h1 { margin: 0; color: var(--navy); font-size: 26px; letter-spacing: -0.03em; }
+  .topbar .date { margin: 2px 0 0; color: var(--text-soft); font-size: 14px; }
+  .sync { display: flex; gap: 16px; color: var(--text-faint); font-size: 13px; }
+  .sync strong { color: var(--text-soft); font-weight: 650; }
+  .sync strong.is-failed { color: var(--red); }
+
+  /* AI 브리핑 줄: 오늘(KST) 일정 한 문장. 실패·꺼짐이면 같은 자리에 일정 목록을 쓴다 */
+  .briefing {
+    display: flex; align-items: center; gap: 14px; padding: 14px 18px;
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--purple);
+    border-radius: 12px;
+  }
+  .briefing p { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .briefing p.is-live { color: var(--text); font-weight: 600; }
+  .briefing p.is-failed { color: var(--text-soft); }
+  .briefing p.is-failed strong { color: var(--red); margin-right: 6px; }
+  .briefing .briefing-meta { flex: none; color: var(--text-faint); font-size: 13px; }
+  .briefing .briefing-meta.is-warn { color: var(--red); }
+  .briefing .briefing-open {
+    flex: none; border: 0; background: none; padding: 0; color: var(--purple);
+    font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  }
+  .ai-badge {
+    flex: none; padding: 3px 9px; border-radius: 999px; background: var(--purple-soft);
+    color: var(--purple); font-size: 12px; font-weight: 750;
+  }
+  .briefing p { margin: 0; font-size: 15px; color: var(--text-faint); }
+
+  /* 카드 줄 높이 = (화면 높이 − 카드 위쪽 약 200px − 아래 여백·줄 간격 약 35px) ÷ 2, 최소 250px.
+     1600×900 모니터에서 브라우저를 최대화하면 보이는 높이가 약 770px라 고정 높이면 넘친다(CHG-0057). */
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+    grid-auto-rows: max(250px, calc((100vh - 235px) / 2));
+  }
+  .card {
+    display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; min-height: 0; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); text-align: left;
+  }
+  button.card { cursor: pointer; }
+  button.card:hover, button.card:focus-visible { border-color: var(--blue); outline: none; }
+  .card.is-placeholder { border-style: dashed; box-shadow: none; background: var(--surface-subtle); }
+  .card.span-2 { grid-column: span 2; }
+  .card.span-3 { grid-column: 1 / -1; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card-head h2 { margin: 0; font-size: 16px; }
+  .card-head .meta { color: var(--text-faint); font-size: 12px; }
+  .big { display: flex; align-items: baseline; gap: 8px; min-height: 34px; }
+  .big strong { font-size: 34px; line-height: 1; color: var(--navy); letter-spacing: -0.03em; }
+  .big span { color: var(--text-soft); font-size: 14px; }
+  /* 실패는 숫자 자리에 글로 쓴다: 0으로 채우면 '정말 없음'과 구분되지 않는다. */
+  .big.is-failed strong, .big.is-waiting strong { font-size: 20px; letter-spacing: 0; }
+  .big.is-failed strong { color: var(--red); }
+  .big.is-waiting strong { color: var(--text-faint); }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; min-height: 0; overflow: hidden; }
+  .list li { display: flex; gap: 10px; font-size: 14px; min-width: 0; }
+  .list li.is-past { color: var(--text-faint); }
+  .list li.list-note { color: var(--text-faint); font-size: 13px; }
+  .list.is-stale li { opacity: 0.6; }
+  .list .k { flex: none; width: 64px; color: var(--text-faint); }
+  .list .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot { margin-top: auto; color: var(--blue); font-size: 13px; font-weight: 650; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  .tag.daou { background: var(--blue-soft); color: var(--blue); }
+  .tag.naver { background: var(--green-soft); color: var(--green); }
+  .tag.gmail { background: var(--red-soft); color: var(--red); }
+  .tag.hanmail { background: var(--purple-soft); color: var(--purple); }
+  .tag.warn { background: var(--amber-soft); color: var(--amber); }
+  .tag.todo { background: var(--line); color: var(--text-soft); }
+  .placeholder-copy { margin: 0; color: var(--text-faint); font-size: 14px; }
+
+  /* 상세 서랍 */
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(10, 20, 35, 0.35); }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto;
+    padding: 22px 24px 32px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .drawer h2 { margin: 0 0 4px; padding-right: 70px; font-size: 20px; }
+  .drawer h3 { margin: 22px 0 6px; font-size: 15px; color: var(--navy); }
+  .drawer .sub { margin: 0 0 12px; color: var(--text-soft); font-size: 13px; }
+  .drawer .sub.is-failed { color: var(--red); font-weight: 650; }
+  .drawer .close {
+    position: absolute; top: 16px; right: 18px; padding: 4px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface-subtle); cursor: pointer;
+  }
+  .rows { margin: 0; padding: 0; list-style: none; }
+  .rows li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .rows li.is-past { color: var(--text-faint); }
+  .rows li.empty { color: var(--text-faint); }
+  .rows .t { color: var(--text-faint); font-size: 12px; }
+  .rows a { color: var(--text); text-decoration: none; }
+  .rows a:hover { text-decoration: underline; }
+  .rows.is-stale li { opacity: 0.6; }
+  .status-line { margin: 8px 0 0; color: var(--text-soft); font-size: 13px; }
+  .status-line.is-error { color: var(--red); }
+
+  .todo-add { display: flex; gap: 8px; margin: 4px 0 6px; }
+  .todo-add input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+  .todo-add button, .plain-button {
+    padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-subtle); cursor: pointer; font-weight: 650;
+  }
+  .todo-add button:disabled { cursor: wait; opacity: 0.65; }
+  .todo-item { display: flex; align-items: center; gap: 10px; }
+  .todo-item input { width: 18px; height: 18px; flex: none; accent-color: var(--blue); cursor: pointer; }
+  .todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .todo-delete { border: 0; background: none; color: var(--text-faint); cursor: pointer; }
+  .todo-delete:hover { color: var(--red); }
+
+  .item-meta { color: var(--text-faint); font-size: 12px; }
+  .work-list .k { width: 72px; color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .work-list li.is-none .k, .work-list li.is-none .v { color: var(--text-faint); font-weight: 400; }
+  .work-person { margin-top: 16px; }
+  .work-person h3 { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 4px; }
+  .work-person h3 span { color: var(--text-soft); font-size: 13px; font-weight: 600; }
+  .work-list .v .count, .work-summary .count { color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+  .work-list .v .wait, .work-summary .wait { color: var(--text-faint); }
+  .work-summary { margin: 0 0 6px; }
+
+
+  /* 전기신문 관련 뉴스(2026-12-10): 직원별 한 일 오른쪽 칸. 링크가 있어 카드 전체는 버튼이 아니다 */
+  .news-notice { margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 12px; font-weight: 650; }
+  .news-list { overflow-y: auto; }
+  .news-list .k { width: 44px; }
+  .news-list a { color: var(--text); text-decoration: none; }
+  .news-list a:hover, .news-list a:focus-visible { color: var(--blue); text-decoration: underline; }
+  .news-list .tag { margin-right: 6px; font-size: 11px; }
+
+  /* 출퇴근(요구 6): 오른쪽 세로 2칸. 사무실 10명이 1600×900에서 스크롤 없이 들어가게 (2026-12-08 목업 v2 승인) */
+  .card.att { grid-column: 3; grid-row: span 2; }
+  .att-tabs { display: flex; gap: 6px; }
+  .att-tabs button {
+    flex: 1; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+    background: var(--surface-subtle); cursor: pointer; font-weight: 650; font-size: 14px; color: var(--text-soft);
+  }
+  .att-tabs button[aria-selected="true"] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+  .att-tabs .n { margin-left: 4px; font-weight: 500; font-size: 12px; }
+  .att-body { min-height: 0; overflow-y: auto; }
+  .att-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .att-table th { text-align: left; color: var(--text-faint); font-size: 12px; font-weight: 650; padding: 4px; border-bottom: 1px solid var(--line-strong); }
+  .att-table td { padding: 5px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .att-table td.pos { color: var(--text-soft); }
+  .att-table td.t { font-variant-numeric: tabular-nums; }
+  .att-table td.none { color: var(--amber); font-weight: 650; }
+  .att-notice { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 13px; font-weight: 650; }
+  .att-foot { margin: auto 0 0; color: var(--text-faint); font-size: 12px; }
+
+  @media (max-width: 1000px) {
+    .grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
+    .card.span-2, .card.span-3, .card.att { grid-column: auto; grid-row: auto; }
+    .topbar { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<div class="data-notice" id="dataNotice" role="status" aria-live="polite">최신 데이터를 불러오는 중입니다.</div>
+
+<main class="dashboard" aria-busy="true">
+  <header class="topbar">
+    <div>
+      <h1>경영 대시보드</h1>
+      <p class="date tabular" id="todayLabel">—</p>
+    </div>
+    <div class="sync tabular">
+      <span>메일 <strong id="mailUpdated">—</strong></span>
+      <span>Google <strong id="googleUpdated">—</strong></span>
+    </div>
+  </header>
+
+  <!-- 요구 3: AI 오늘 브리핑. 서버가 하루 최대 2회 만들어 저장한 문장을 읽기만 한다(/api/briefing) -->
+  <div class="briefing" aria-label="AI 오늘 브리핑">
+    <span class="ai-badge">AI 브리핑</span>
+    <p id="briefingText">불러오는 중</p>
+    <span class="briefing-meta" id="briefingMeta"></span>
+    <button type="button" class="briefing-open" id="briefingOpen">일정 보기 ›</button>
+  </div>
+
+  <section class="grid" aria-label="요약 카드">
+    <!-- 오늘 일정: Google 캘린더, KST 오늘 00:00~24:00과 겹치는 일정 -->
+    <button type="button" class="card" data-detail="calendar" id="calendarCard">
+      <div class="card-head"><h2>오늘 일정</h2><span class="meta">Google 캘린더</span></div>
+      <div class="big" id="calendarBig"><strong class="tabular" id="calendarCount">…</strong><span id="calendarBigNote">불러오는 중</span></div>
+      <ul class="list" id="calendarCardList"></ul>
+      <span class="card-foot" id="calendarFoot">전체 일정 · 할 일 ›</span>
+    </button>
+
+    <!-- 안 읽은 메일: 사내 발신 제외 -->
+    <button type="button" class="card" data-detail="mail" id="mailCard">
+      <div class="card-head"><h2>안 읽은 메일</h2><span class="meta" id="mailCardMeta"></span></div>
+      <div class="big" id="mailBig"><strong class="tabular" id="mailTotal">…</strong><span id="mailBigNote">불러오는 중</span></div>
+      <ul class="list" id="mailCardList"></ul>
+      <span class="card-foot" id="mailFoot">메일 모두 보기 ›</span>
+    </button>
+
+    <!-- 요구 6: 전날 출퇴근 (세션 7). 다우오피스 근태 엑셀 → 개발 PC가 이름·직위·부서·시각만 남겨 보낸 파일(/api/attendance) -->
+    <div class="card att" id="attCard" aria-label="출퇴근">
+      <div class="card-head"><h2 id="attTitle">출퇴근</h2><span class="meta">다우오피스 근태 · 전날 기준</span></div>
+      <p class="att-notice" id="attNotice" hidden></p>
+      <div class="big is-waiting" id="attBig" hidden><strong>…</strong><span>불러오는 중</span></div>
+      <div class="att-tabs" id="attTabs" role="tablist" aria-label="근무 구분" hidden></div>
+      <div class="att-body" id="attBody"></div>
+      <p class="att-foot" id="attFoot">'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)</p>
+    </div>
+
+    <!-- 요구 5: 직원별 한 일 — 어제(KST) 하루 (2026-12-09 오늘→어제, 출퇴근 카드와 같은 기준) -->
+    <!-- 웹버전 서버가 보낸 집계(/api/worklog). 사람마다 AI 한 줄 요약 + 건수. 가지 제목 자체는 응답에 없다 -->
+    <!-- 2026-12-10 뉴스 카드 자리를 만들려고 가로 2칸 → 1칸(대표이사 화면 1600×900 스크롤 없음 유지). 긴 요약은 서랍에서 -->
+    <button type="button" class="card" data-detail="worklog" id="worklogCard">
+      <div class="card-head"><h2 id="worklogTitle">직원별 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
+      <div class="big" id="worklogBig"><strong class="tabular" id="worklogCount">…</strong><span id="worklogBigNote">불러오는 중</span></div>
+      <ul class="list work-list" id="worklogCardList"></ul>
+      <span class="card-foot">사람별 상세 ›</span>
+    </button>
+
+    <!-- 전기신문 관련 뉴스(/api/news). 서버가 30분마다 전체기사 RSS를 받고 AI가 관련 기사만 고른다.
+         AI는 고르기만 한다: 제목은 기사 원문 그대로, 링크는 서버가 전기신문 주소만 통과시킨다 -->
+    <div class="card" id="newsCard" aria-label="전기신문 관련 뉴스">
+      <div class="card-head"><h2>전기신문 관련 뉴스</h2><span class="meta" id="newsMeta">한전·송배전·전기공사</span></div>
+      <div class="big is-waiting" id="newsBig"><strong class="tabular">…</strong><span>불러오는 중</span></div>
+      <p class="news-notice" id="newsNotice" hidden></p>
+      <ul class="list news-list" id="newsList"></ul>
+    </div>
+
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <button type="button" class="close" id="drawerClose">닫기</button>
+
+  <!-- 오늘 일정 서랍 = 일정·할 일 (Drive는 2026-12-09 대표이사 요청으로 뺌) -->
+  <section data-section="calendar" hidden>
+    <h2 id="calendarTitle">오늘 일정</h2>
+    <p class="sub" id="calendarSub">Google 캘린더</p>
+    <ul class="rows" id="calendarTodayRows"></ul>
+    <h3>이번 주 남은 일정</h3>
+    <ul class="rows" id="calendarWeekRows"></ul>
+    <p class="status-line" id="googleStatus" role="status" aria-live="polite"></p>
+    <p class="status-line"><a id="googleConnectLink" href="/api/google/oauth/start" hidden>Google 계정 연결</a></p>
+
+    <h3>할 일 <span class="tabular" id="todoCount"></span></h3>
+    <form class="todo-add" id="todoForm">
+      <label class="sr-only" for="todoInput">새 할 일</label>
+      <input type="text" id="todoInput" placeholder="할 일을 입력하고 Enter" maxlength="120" autocomplete="off">
+      <button type="submit" id="todoAddButton">추가</button>
+    </form>
+    <ul class="rows" id="todoList"></ul>
+    <p class="status-line" id="todoStatus" role="status" aria-live="polite">완료하면 목록에서 자동으로 정리됩니다.</p>
+  </section>
+
+  <!-- 직원별 한 일 서랍: 사람마다 건수 + AI 요약 한 줄만(2026-12-09 대표이사 보고용으로 시각 줄·세는 기준을 뺌) -->
+  <section data-section="worklog" hidden>
+    <h2 id="worklogDrawerTitle">직원별 한 일</h2>
+    <p class="sub" id="worklogSub">씽크와이즈 웹버전 기준</p>
+    <div id="worklogPeople"></div>
+    <h3>기록 없음 <span class="tabular" id="worklogNoneCount"></span></h3>
+    <p class="status-line" id="worklogNone"></p>
+    <p class="status-line" id="worklogTrace"></p>
+  </section>
+
+  <!-- 메일 서랍 -->
+  <section data-section="mail" hidden>
+    <h2 id="mailTitle">안 읽은 메일</h2>
+    <p class="sub" id="mailSub"></p>
+    <ul class="rows" id="mailRows"></ul>
+    <p class="status-line">제목을 누르면 해당 계정의 받은편지함을 엽니다. <a id="mailboxLink" hidden>받은편지함 열기 →</a></p>
+  </section>
+
+</aside>
+
+
+<script>
+  (() => {
+    // 화면 출력은 모두 textContent로 한다(메일 제목·일정 제목은 밖에서 온 문자열).
+    const KST = 'Asia/Seoul';
+    const isFile = window.location.protocol === 'file:';
+    const googleCallbackResult = new URLSearchParams(window.location.search).get('google');
+    const drawer = document.getElementById('drawer');
+    const backdrop = document.getElementById('backdrop');
+    let lastTrigger = null;
+    let todoItems = [];
+    const pendingTodoDeletes = new Set();
+    // API 연결 자체가 끊겼을 때도 '마지막 성공 시각'을 말할 수 있게 직전 응답을 들고 있는다.
+    let lastDashboard = null;
+    let lastGoogle = null;
+
+    const accountMeta = {
+      daou: ['다우', 'daou'], naver: ['네이버', 'naver'], gmail: ['Gmail', 'gmail'], gmail_work: ['Gmail', 'gmail'], hanmail: ['한메일', 'hanmail']
+    };
+
+    // ── 공통 도우미 ──────────────────────────────────────────
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    }
+    function setText(id, value) {
+      const target = document.getElementById(id);
+      if (target) target.textContent = String(value);
+    }
+    function asDate(value) {
+      const date = value ? new Date(value) : null;
+      return date && !Number.isNaN(date.getTime()) ? date : null;
+    }
+    function timeText(value) {
+      const date = value instanceof Date ? value : asDate(value);
+      return date ? new Intl.DateTimeFormat('ko-KR', {
+        timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(date) : '—';
+    }
+    // 어떤 순간이 KST 달력으로 며칠인지. 브라우저·서버의 시간대 설정과 무관하게 KST를 명시한다.
+    function kstDateKey(date) {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(date);
+    }
+    function dateText(value) {
+      const date = value instanceof Date ? value : asDate(value);
+      return date ? kstDateKey(date).slice(5) : '—';
+    }
+    function dayLabel(key) {
+      const date = new Date(`${key}T12:00:00+09:00`);
+      const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, weekday: 'short' }).format(date);
+      return `${key.slice(5)} (${weekday})`;
+    }
+    function lastSuccessText(value) {
+      const date = asDate(value);
+      if (!date) return '아직 성공 기록 없음';
+      const prefix = kstDateKey(date) === kstDateKey(new Date()) ? '' : `${dateText(date)} `;
+      return `마지막 성공 ${prefix}${timeText(date)}`;
+    }
+    // 카드의 숫자 자리: 정상이면 숫자, 실패면 '불러오지 못함', 대기면 그 사유를 쓴다.
+    function setBig(prefix, state, value, note) {
+      const big = document.getElementById(`${prefix}Big`);
+      big.classList.toggle('is-failed', state === 'failed');
+      big.classList.toggle('is-waiting', state === 'waiting');
+      big.firstElementChild.textContent = String(value);
+      big.lastElementChild.textContent = String(note);
+    }
+    function fillList(id, items, { stale = false, limit = 4 } = {}) {
+      const list = document.getElementById(id);
+      list.classList.toggle('is-stale', stale);
+      list.replaceChildren(...items.slice(0, limit));
+      return Math.max(0, items.length - limit);
+    }
+    function cardRow(key, value, className = '') {
+      const row = el('li', className);
+      if (key instanceof Node) {
+        const k = el('span', 'k'); k.append(key); row.append(k);
+      } else {
+        row.append(el('span', 'k tabular', key));
+      }
+      row.append(el('span', 'v', value));
+      return row;
+    }
+    function noteRow(text) { return el('li', 'list-note', text); }
+    function drawerRow(top, main, className = '') {
+      const row = el('li', className);
+      if (top) row.append(el('div', 't', top));
+      if (main instanceof Node) row.append(main); else row.append(el('div', '', main));
+      return row;
+    }
+    function replaceRows(id, rows, emptyText) {
+      const list = document.getElementById(id);
+      list.replaceChildren(...rows);
+      if (!rows.length) list.append(el('li', 'empty', emptyText));
+    }
+    function safeHttpUrl(value) {
+      try {
+        const url = new URL(value, window.location.href);
+        return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    // ── 오늘 일정 (Google 캘린더) ─────────────────────────────
+    // 오늘 = KST 00:00~24:00. 이 구간과 겹치는 일정을 모두 오늘 일정으로 본다
+    // (여러 날 종일 일정, 어제 시작해 오늘 끝나는 일정 포함).
+    // 서버가 주는 dday는 수집 시점에 계산된 값이라 자정 직후·수집 실패 중에는 하루 어긋날 수 있어 쓰지 않는다.
+    function kstDayBounds(key) {
+      const start = new Date(`${key}T00:00:00+09:00`);
+      return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+    }
+    function eventOverlapsDay(event, key) {
+      if (event.all_day) {
+        const startDate = event.start_date || '';
+        const endDate = event.end_date || startDate;
+        // 종일 일정의 end_date는 '그 날 미포함'(Google 규칙)이다. YYYY-MM-DD는 문자열 비교가 곧 날짜 비교.
+        return startDate <= key && key < (endDate > startDate ? endDate : `${startDate}~`);
+      }
+      const starts = asDate(event.starts_at);
+      if (!starts) return false;
+      const ends = asDate(event.ends_at);
+      const { start, end } = kstDayBounds(key);
+      return starts < end && (ends ? ends > start : starts >= start);
+    }
+    function eventSortKey(event) {
+      if (event.all_day) return `0 ${event.start_date || ''}`;
+      return `1 ${asDate(event.starts_at)?.toISOString() || ''}`;
+    }
+    function todayEventTimes(event, key) {
+      if (event.all_day) return { card: '종일', drawer: '종일' };
+      const { start, end } = kstDayBounds(key);
+      const starts = asDate(event.starts_at);
+      const ends = asDate(event.ends_at);
+      const from = starts < start ? '전날부터' : timeText(starts);
+      const to = ends ? (ends > end ? `다음날 ${timeText(ends)}` : timeText(ends)) : '';
+      return { card: starts < start ? `~${to || '진행'}` : timeText(starts), drawer: to ? `${from} – ${to}` : from };
+    }
+    function isPast(event, now) {
+      if (event.all_day) return false;
+      const ends = asDate(event.ends_at) || asDate(event.starts_at);
+      return Boolean(ends && ends <= now);
+    }
+
+    function renderGoogle(data) {
+      const now = new Date();
+      const todayKey = kstDateKey(now);
+      const events = (data.events || []).slice().sort((a, b) => eventSortKey(a).localeCompare(eventSortKey(b)));
+      const fetchedAt = asDate(data.fetched_at);
+      const connect = document.getElementById('googleConnectLink');
+      connect.hidden = !data.configured || data.authorized;
+      setText('calendarTitle', `오늘 일정 · ${dayLabel(todayKey)}`);
+      setText('calendarSub', `Google 캘린더 · ${todayKey} 00:00~24:00 KST`);
+
+      if (!data.configured || !data.authorized) {
+        const reason = !data.configured ? '서버에 Google 설정 필요' : 'Google 계정 연결 필요';
+        setBig('calendar', 'waiting', '연결 필요', reason);
+        fillList('calendarCardList', [noteRow(!data.configured ? 'Google Cloud 설정값을 준비하면 연결할 수 있습니다.' : '눌러서 서랍의 "Google 계정 연결"로 한 번 연결해 주세요.')]);
+        setText('googleUpdated', '연결 필요');
+        replaceRows('calendarTodayRows', [], reason);
+        replaceRows('calendarWeekRows', [], reason);
+        setGoogleStatus('Calendar 일정만 읽습니다.');
+        return;
+      }
+
+      // 마지막 성공 자료가 '오늘'을 포함하는 주의 것인지 확인한다. 월요일 자정 직후나 갱신이 계속 실패하면
+      // 지난주 자료만 남아 있어, 그대로 거르면 '오늘 일정 0건'이라는 틀린 말이 된다.
+      const covers = Boolean(data.week_start && data.week_end && data.week_start <= todayKey && todayKey <= data.week_end);
+      const stale = Boolean(data.stale);
+      const todayEvents = covers ? events.filter((event) => eventOverlapsDay(event, todayKey)) : [];
+
+      if (stale) {
+        setBig('calendar', 'failed', '불러오지 못함', lastSuccessText(fetchedAt));
+      } else if (!covers) {
+        setBig('calendar', 'waiting', '갱신 대기', `오늘 자료 아직 없음 · ${lastSuccessText(fetchedAt)}`);
+      } else {
+        const next = todayEvents.find((event) => !event.all_day && asDate(event.starts_at) > now);
+        const ongoing = todayEvents.find((event) => !event.all_day && !isPast(event, now) && asDate(event.starts_at) <= now);
+        const note = !todayEvents.length ? '오늘 일정 없음'
+          : next ? `건 · 다음 일정 ${timeText(next.starts_at)}`
+          : ongoing ? '건 · 지금 진행 중' : '건 · 남은 일정 없음';
+        setBig('calendar', 'ok', todayEvents.length, note);
+      }
+      setText('googleUpdated', stale ? '실패' : timeText(fetchedAt));
+      document.getElementById('googleUpdated').classList.toggle('is-failed', stale);
+
+      const cardRows = todayEvents.map((event) => cardRow(todayEventTimes(event, todayKey).card, event.title, isPast(event, now) ? 'is-past' : ''));
+      if (stale && !covers) cardRows.push(noteRow('마지막 자료에 오늘 일정이 없습니다.'));
+      else if (stale && todayEvents.length) cardRows.unshift(noteRow(`${timeText(fetchedAt)} 기준 마지막 자료`));
+      const hidden = fillList('calendarCardList', cardRows, { stale: stale && todayEvents.length > 0 });
+      setText('calendarFoot', hidden ? `+${hidden}건 더 · 전체 일정 · 할 일 ›` : '전체 일정 · 할 일 ›');
+
+      const sub = document.getElementById('calendarSub');
+      sub.classList.toggle('is-failed', stale);
+      if (stale) sub.textContent = `불러오지 못함 · ${lastSuccessText(fetchedAt)} · 아래는 그때 자료`;
+
+      replaceRows('calendarTodayRows', todayEvents.map((event) =>
+        drawerRow(todayEventTimes(event, todayKey).drawer, event.title, isPast(event, now) ? 'is-past' : '')
+      ), covers ? '오늘 일정이 없습니다.' : '마지막 자료에 오늘 일정이 없습니다.');
+
+      // 이번 주 남은 일정은 날짜(KST)가 먼저, 같은 날 안에서는 종일 → 시각 순.
+      const eventDayKey = (event) => (event.all_day ? event.start_date : kstDateKey(asDate(event.starts_at) || now));
+      const laterEvents = events
+        .filter((event) => eventDayKey(event) > todayKey)
+        .sort((a, b) => `${eventDayKey(a)} ${eventSortKey(a)}`.localeCompare(`${eventDayKey(b)} ${eventSortKey(b)}`));
+      replaceRows('calendarWeekRows', laterEvents.map((event) => {
+        const key = eventDayKey(event);
+        const when = event.all_day ? `${dayLabel(key)} · 종일` : `${dayLabel(key)} · ${timeText(event.starts_at)}`;
+        return drawerRow(when, event.title);
+      }), '이번 주 남은 일정이 없습니다.');
+
+      if (stale) setGoogleStatus('Google 갱신에 실패해 마지막 성공 자료를 보여 줍니다.', true);
+      else if (googleCallbackResult === 'connected') setGoogleStatus('Google 계정 연결이 완료되었습니다.');
+      else setGoogleStatus(`Google · ${timeText(fetchedAt)} 갱신`);
+    }
+
+    function setGoogleStatus(message, isError = false) {
+      const status = document.getElementById('googleStatus');
+      status.textContent = googleCallbackResult === 'denied' ? 'Google 계정 연결이 취소되었습니다.' : message;
+      status.className = `status-line${isError || googleCallbackResult === 'denied' ? ' is-error' : ''}`;
+    }
+
+    function renderGoogleUnreachable() {
+      // API 연결 자체가 실패: 마지막으로 받은 응답의 성공 시각을 쓴다.
+      const lastAt = lastGoogle?.fetched_at || null;
+      setBig('calendar', 'failed', '불러오지 못함', lastSuccessText(lastAt));
+      fillList('calendarCardList', [noteRow('대시보드 서버에 연결하지 못했습니다.')]);
+      setText('googleUpdated', '실패');
+      document.getElementById('googleUpdated').classList.add('is-failed');
+      setGoogleStatus('Google API에 연결하지 못했습니다.', true);
+    }
+
+    // ── AI 브리핑 줄 ──────────────────────────────────────────
+    // 실패를 빈 줄로 두지 않는다: AI가 못 만들었으면 '만들지 못함' + 오늘 일정 줄을 그대로 보여 준다.
+    function renderBriefing(data, unreachable = false) {
+      const text = document.getElementById('briefingText');
+      const meta = document.getElementById('briefingMeta');
+      text.className = '';
+      meta.className = 'briefing-meta';
+      text.textContent = '';
+      meta.textContent = '';
+      text.title = '';
+      // 자정을 넘긴 뒤 어제 응답이 남아 있으면 쓰지 않는다(날짜는 KST로 비교).
+      if (unreachable || !data || data.day !== kstDateKey(new Date())) {
+        text.className = 'is-failed';
+        text.append(el('strong', '', '브리핑을 불러오지 못함'), "아래 '오늘 일정' 카드를 확인해 주세요.");
+        return;
+      }
+      const eventsText = (data.events || []).join(' · ');
+      if (data.status === 'ok') {
+        text.className = 'is-live';
+        text.textContent = data.text;
+        text.title = data.text;
+        meta.textContent = `${timeText(data.generated_at)} 생성`;
+        if (data.outdated) {
+          meta.textContent += ' · 이후 일정 변경 있음';
+          meta.classList.add('is-warn');
+        }
+      } else if (data.status === 'no_events') {
+        text.className = 'is-live';
+        text.textContent = data.text || '오늘 일정 없음';
+      } else if (data.status === 'failed' || data.status === 'disabled') {
+        text.className = 'is-failed';
+        text.append(el('strong', '', data.reason || '브리핑을 만들지 못함'), eventsText);
+        text.title = eventsText;
+      } else {
+        text.textContent = eventsText ? `${data.reason} · ${eventsText}` : data.reason;
+      }
+    }
+
+    async function loadBriefing() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/briefing', { cache: 'no-store' });
+        if (!response.ok) throw new Error('briefing unavailable');
+        renderBriefing(await response.json());
+      } catch (_error) {
+        renderBriefing(null, true);
+      }
+    }
+
+    async function loadGoogle() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/google', { cache: 'no-store' });
+        if (!response.ok) throw new Error('google unavailable');
+        lastGoogle = await response.json();
+        renderGoogle(lastGoogle);
+      } catch (_error) {
+        renderGoogleUnreachable();
+      }
+    }
+
+    // ── 할 일 (오늘 일정 서랍 안) ─────────────────────────────
+    function setTodoStatus(message, isError = false) {
+      const status = document.getElementById('todoStatus');
+      status.textContent = message;
+      status.className = `status-line${isError ? ' is-error' : ''}`;
+    }
+    function renderTodos() {
+      const rows = todoItems.map((item) => {
+        const row = el('li', 'todo-item');
+        const checkbox = el('input');
+        checkbox.type = 'checkbox';
+        checkbox.setAttribute('aria-label', `${item.text} 완료`);
+        checkbox.addEventListener('change', () => { if (checkbox.checked) deleteTodo(item.id, true, checkbox); });
+        const remove = el('button', 'todo-delete', '✕');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', `${item.text} 삭제`);
+        remove.addEventListener('click', () => deleteTodo(item.id, false));
+        row.append(checkbox, el('span', 'todo-text', item.text), remove);
+        return row;
+      });
+      replaceRows('todoList', rows, '아직 할 일이 없어요.');
+      setText('todoCount', `${todoItems.length}건`);
+    }
+    async function loadTodos() {
+      if (isFile) return;
+      try {
+        const response = await fetch('/api/todos', { cache: 'no-store' });
+        if (!response.ok) throw new Error('todos unavailable');
+        todoItems = await response.json();
+        renderTodos();
+      } catch (_error) {
+        setTodoStatus('할 일을 불러오지 못했습니다.', true);
+      }
+    }
+    async function deleteTodo(todoId, completed, checkbox = null) {
+      if (pendingTodoDeletes.has(todoId)) return;
+      pendingTodoDeletes.add(todoId);
+      try {
+        const response = await fetch(`/api/todos/${todoId}`, { method: 'DELETE' });
+        if (!response.ok) throw new Error('todo delete failed');
+        todoItems = todoItems.filter((item) => item.id !== todoId);
+        renderTodos();
+        setTodoStatus(completed ? '완료했습니다.' : '삭제했습니다.');
+      } catch (_error) {
+        if (checkbox) checkbox.checked = false;
+        setTodoStatus(completed ? '완료 처리하지 못했습니다.' : '삭제하지 못했습니다.', true);
+      } finally {
+        pendingTodoDeletes.delete(todoId);
+      }
+    }
+    document.getElementById('todoForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const input = document.getElementById('todoInput');
+      const button = document.getElementById('todoAddButton');
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/todos', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+        });
+        if (!response.ok) throw new Error('todo create failed');
+        todoItems.push(await response.json());
+        input.value = '';
+        renderTodos();
+        setTodoStatus('추가했습니다.');
+        input.focus();
+      } catch (_error) {
+        setTodoStatus('추가하지 못했습니다.', true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    // ── 안 읽은 메일 ─────────────────────────────────────────
+    function mailTag(account) {
+      const [label, className] = accountMeta[account] || [account, 'daou'];
+      return el('span', `tag ${className}`, label);
+    }
+    function renderMail(mail, unreachable = false) {
+      const fetchedAt = mail.fetched_at || null;
+      const failed = unreachable || Boolean(mail.stale);
+      const notConnected = !failed && !fetchedAt;
+      const byAccount = mail.unread_by_account || {};
+      const counts = {};
+      Object.entries(byAccount).forEach(([account, count]) => {
+        const label = (accountMeta[account] || [account])[0];
+        counts[label] = (counts[label] || 0) + Number(count || 0);
+      });
+      const excluded = (mail.excluded_sender_domains || []).map((domain) => `@${domain}`).join(', ');
+      // 화면에서 뺀 것은 숨기지 않고 밝힌다: 다우·Gmail 화면의 안 읽은 수와 다른 이유.
+      const adCount = Number(mail.excluded_ad_count || 0);
+      const hiddenNote = [excluded ? `사내(${excluded})` : '', adCount ? `광고 ${adCount}통` : ''].filter(Boolean).join(' · ');
+      setText('mailCardMeta', hiddenNote ? `${hiddenNote} 제외` : '');
+      const total = Number(mail.unread_total || 0);
+      const split = Object.entries(counts).map(([label, count]) => `${label} ${count}`).join(' · ');
+
+      if (failed) setBig('mail', 'failed', '불러오지 못함', lastSuccessText(fetchedAt));
+      else if (notConnected) setBig('mail', 'waiting', '연동 준비 중', '메일 계정 설정 필요');
+      else setBig('mail', 'ok', total, split ? `통 · ${split}` : '통');
+      setText('mailUpdated', failed ? '실패' : fetchedAt ? timeText(fetchedAt) : '준비 중');
+      document.getElementById('mailUpdated').classList.toggle('is-failed', failed);
+
+      const items = (mail.items || []).slice(0, 10);
+      const cardRows = items.map((item) => cardRow(mailTag(item.account), item.subject || '(제목 없음)'));
+      if (failed && items.length) cardRows.unshift(noteRow(`${timeText(fetchedAt)} 기준 마지막 자료`));
+      if (failed && mail.error) cardRows.unshift(noteRow(mail.error));
+      if (!failed && !notConnected && !items.length) cardRows.push(noteRow('안 읽은 메일이 없습니다.'));
+      fillList('mailCardList', cardRows, { stale: failed && items.length > 0 });
+      setText('mailFoot', !failed && total ? `메일 ${total}통 모두 보기 ›` : '메일 모두 보기 ›');
+
+      setText('mailTitle', failed || notConnected ? '안 읽은 메일' : `안 읽은 메일 ${total}통`);
+      const sub = document.getElementById('mailSub');
+      sub.classList.toggle('is-failed', failed);
+      sub.textContent = failed
+        ? `불러오지 못함 · ${lastSuccessText(fetchedAt)} · 아래는 그때 자료`
+        : notConnected ? '메일 계정이 아직 연결되지 않았습니다.'
+        : `${Object.keys(byAccount).length}개 계정 통합${hiddenNote ? ` · ${hiddenNote} 제외` : ''} · 최신순 최대 10통 · ${timeText(fetchedAt)} 갱신`;
+      document.getElementById('mailRows').classList.toggle('is-stale', failed);
+      replaceRows('mailRows', items.map((item) => {
+        const label = (accountMeta[item.account] || [item.account])[0];
+        const href = safeHttpUrl(item.mailbox_url);
+        const main = el(href ? 'a' : 'div', '', item.subject || '(제목 없음)');
+        if (href) { main.href = href; main.target = '_blank'; main.rel = 'noopener noreferrer'; }
+        const box = el('div');
+        box.append(main, el('div', 'item-meta', item.sender || '발신자 없음'));
+        return drawerRow(`${label} · ${dateText(item.at)} ${timeText(item.at)}`, box);
+      }), failed ? '마지막 자료에 메일이 없습니다.' : '안 읽은 메일이 없습니다.');
+      const mailboxLink = document.getElementById('mailboxLink');
+      const firstMailbox = safeHttpUrl(items.find((item) => item.mailbox_url)?.mailbox_url);
+      mailboxLink.hidden = !firstMailbox;
+      if (firstMailbox) { mailboxLink.href = firstMailbox; mailboxLink.target = '_blank'; mailboxLink.rel = 'noopener noreferrer'; }
+    }
+
+    // 프로젝트 현황 카드는 2026-12-08 사용자 요청으로 화면에서 뺐다(설치형 기준이라 안 봄).
+    // 서버 수집·/api/dashboard의 프로젝트 필드는 그대로 두었다 — 되살릴 땐 git 이력(05f2df8)에서 가져온다.
+    // ── 대시보드 API (메일) ─────────────────────────
+    function renderNotice(text, className) {
+      const notice = document.getElementById('dataNotice');
+      notice.className = `data-notice ${className}`;
+      notice.textContent = text;
+    }
+
+    async function loadDashboard() {
+      if (isFile) return;
+      try {
+        const [dashboardResponse, healthResponse] = await Promise.all([
+          fetch('/api/dashboard', { cache: 'no-store' }),
+          fetch('/api/health', { cache: 'no-store' })
+        ]);
+        if (!dashboardResponse.ok || !healthResponse.ok) throw new Error('dashboard unavailable');
+        const [dashboard, health] = await Promise.all([dashboardResponse.json(), healthResponse.json()]);
+        lastDashboard = dashboard;
+        renderMail(dashboard.mail || {});
+        const degraded = Boolean(dashboard.mail?.stale || dashboard.mail?.error);
+        renderNotice(
+          degraded ? '일부 데이터를 불러오지 못했습니다. 해당 카드에 마지막 성공 시각을 표시합니다.'
+            : health.demo_mode ? '개발 모드 · API에 연결된 가상 데이터입니다.'
+            : '실데이터 연결됨 · 모든 수치는 마지막 갱신 시점 기준입니다.',
+          degraded ? 'is-stale' : health.demo_mode ? 'is-demo' : 'is-live'
+        );
+      } catch (_error) {
+        renderNotice('대시보드 서버에 연결하지 못했습니다. 카드에 마지막 성공 시각을 표시합니다.', 'is-stale');
+        renderMail(lastDashboard?.mail || {}, true);
+      } finally {
+        document.querySelector('main.dashboard').setAttribute('aria-busy', 'false');
+      }
+    }
+
+    // ── 직원별 한 일 (/api/worklog) — 어제(KST) 하루 ─────────────────────
+    let lastWorklog = null;
+    function countText(p) {
+      const parts = [`가지 ${p.branches}건`];
+      if (p.bulk_runs) parts.push(`대량 정리 ${p.bulk_runs}회`);
+      return parts.join(' · ');
+    }
+    // 요약 한 줄(없으면 규칙 문장) + 건수. 요약이 없다고 사람을 빼지 않는다.
+    function summaryNode(p) {
+      const box = el('span');
+      if (p.summary_state === 'ok' && p.summary) {
+        box.append(p.summary);
+        if (p.summary_outdated) box.append(el('span', 'wait', ' (요약 이후 변경 있음)'));
+        box.append(el('span', 'count', ` · ${countText(p)}`));
+      } else if (p.summary_state === 'pending') {
+        box.append(el('span', 'wait', '요약 만드는 중 · '), p.line);
+      } else if (p.summary_state === 'failed') {
+        box.append(el('span', 'wait', '요약 실패 · '), p.line);
+      } else {
+        box.append(p.line);   // 규칙 문장에 건수가 이미 들어 있다
+      }
+      return box;
+    }
+    // 대기 중일 때 받은 자료의 날짜. 아침까지 '받은 자료 오늘 날짜'로 남아 있으면 웹버전 서버 내보내기가 옛 방식이다.
+    function receivedDayText(data) {
+      return data.day ? ` · 받은 자료 ${dayLabel(data.day)}` : '';
+    }
+    function renderWorklog(data, unreachable = false) {
+      const status = unreachable ? 'failed' : data.status;
+      const people = data.people || [];
+      const none = data.no_record || [];
+      // 제목에 그 하루의 날짜를 박는다: 어느 날 기록인지가 보여야 오늘로 오인하지 않는다(출퇴근 카드와 같은 규칙).
+      const title = status === 'ok' && data.day ? `직원별 한 일 ${dayLabel(data.day)}` : '직원별 한 일';
+      setText('worklogTitle', title);
+      setText('worklogDrawerTitle', title);
+      const meta = document.getElementById('worklogMeta');
+      meta.textContent = status === 'ok' ? '씽크와이즈 웹버전 · 전날 기준' : '씽크와이즈 웹버전';
+      const rows = [];
+      if (status === 'not_configured') {
+        setBig('worklog', 'waiting', '준비 중', '웹버전 집계 연결 전');
+      } else if (status === 'waiting') {
+        setBig('worklog', 'waiting', '집계 대기', `어제 하루 집계 전${receivedDayText(data)} · ${lastSuccessText(data.last_success_at)}`);
+      } else if (status === 'failed') {
+        // 0명으로 채우지 않는다: 실패와 '아무도 안 함'을 섞지 않는다.
+        setBig('worklog', 'failed', '불러오지 못함', lastSuccessText(data.last_success_at));
+      } else {
+        setBig('worklog', 'ok', `${people.length}명`, `기록 있음 · 기록 없음 ${none.length}명 (웹버전 기준)`);
+        people.forEach((p) => {
+          const row = cardRow(p.name, '');
+          row.lastElementChild.replaceChildren(summaryNode(p));
+          rows.push(row);
+        });
+        // 기록 없는 직원도 빼지 않는다. 카드에서는 한 줄로 묶고 이름 전체는 서랍에 둔다.
+        if (none.length) rows.push(cardRow(`${none.length}명`, `기록 없음(웹버전 기준) · ${none.join(', ')}`, 'is-none'));
+        if (!rows.length) rows.push(noteRow('회원 목록이 비어 있습니다.'));
+      }
+      const list = document.getElementById('worklogCardList');
+      list.replaceChildren(...rows);
+      // 카드 높이를 넘는 줄은 상세 서랍에서 본다(목록은 overflow:hidden).
+
+      setText('worklogSub', status === 'ok'
+        ? `씽크와이즈 웹버전 기준 · ${dayLabel(data.day)} 하루(00:00~24:00)`
+        : status === 'failed' ? `불러오지 못함 · ${lastSuccessText(data.last_success_at)}`
+        : status === 'waiting' ? `어제 하루 집계를 기다리는 중입니다${receivedDayText(data)}.` : '웹버전 집계가 아직 연결되지 않았습니다.');
+      document.getElementById('worklogSub').classList.toggle('is-failed', status === 'failed');
+      // 서랍: 사람마다 이름·건수 + 요약 한 줄만. 시각별 줄은 대표이사 화면에서 뺐다(API에는 남아 있음).
+      const box = document.getElementById('worklogPeople');
+      box.replaceChildren(...(status === 'ok' ? people : []).map((p) => {
+        const wrap = el('div', 'work-person');
+        const head = el('h3', '', p.name);
+        head.append(el('span', 'tabular', countText(p)));
+        const summary = el('p', 'work-summary');
+        summary.append(summaryNode(p));
+        summary.querySelector('.count')?.remove();
+        wrap.append(head, summary);
+        return wrap;
+      }));
+      setText('worklogNoneCount', status === 'ok' ? `${none.length}명` : '');
+      setText('worklogNone', status === 'ok' ? (none.join(', ') || '없음') : '—');
+      // 설정 고장 신호만 남긴다: 명단 이름이 웹버전 회원에서 안 보이면(오타·개명) 그 사람은 '기록 없음'에도 안 나온다.
+      const unmatched = status === 'ok' ? (data.roster_unmatched || []) : [];
+      setText('worklogTrace', unmatched.length ? `명단에 있으나 웹버전 회원에서 못 찾음: ${unmatched.join(', ')}` : '');
+    }
+    async function loadWorklog() {
+      try {
+        const response = await fetch('/api/worklog', { cache: 'no-store' });
+        if (!response.ok) throw new Error('worklog unavailable');
+        lastWorklog = await response.json();
+        renderWorklog(lastWorklog);
+      } catch (_error) {
+        renderWorklog(lastWorklog || {}, true);
+      }
+    }
+
+    // ── 전기신문 관련 뉴스 (/api/news) ─────────────────────────────────
+    let lastNews = null;
+    const NEWS_LINK_PREFIX = 'https://www.electimes.com/';
+    function newsRow(item, todayKey) {
+      const when = asDate(item.published_at);
+      // 오늘 기사는 시각만, 이전 기사는 날짜만(KST 달력).
+      const key = when && kstDateKey(when) === todayKey ? timeText(when) : dateText(when);
+      const row = cardRow(key, '');
+      const value = row.lastElementChild;
+      // 분류 꼬리표는 제목 앞에: 긴 제목이 '…'로 잘려도 꼬리표는 보인다.
+      if (item.picked_by === 'keyword') value.append(el('span', 'tag warn', '키워드'));
+      else if (item.category) value.append(el('span', 'tag todo', item.category));
+      if (typeof item.link === 'string' && item.link.startsWith(NEWS_LINK_PREFIX)) {
+        const a = el('a', '', item.title);
+        a.href = item.link;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.title = item.title;
+        value.append(a);
+      } else {
+        value.append(item.title);   // 서버가 걸렀어야 할 주소: 링크 없이 제목만
+      }
+      return row;
+    }
+    function renderNews(data, unreachable = false) {
+      const notice = document.getElementById('newsNotice');
+      const list = document.getElementById('newsList');
+      const items = data.items || [];
+      const status = unreachable && !data.fetched_at ? 'failed' : data.status;
+      const notes = [];
+      if (status === 'waiting') {
+        setBig('news', 'waiting', '수집 대기', '첫 수집 전');
+        list.replaceChildren();
+      } else if (status === 'failed') {
+        // 0건으로 채우지 않는다: 못 받은 것과 '관련 기사 없음'을 섞지 않는다.
+        setBig('news', 'failed', '불러오지 못함', '전기신문 RSS 연결 실패');
+        list.replaceChildren();
+      } else {
+        const todayKey = kstDateKey(new Date());
+        const today = items.filter((item) => { const d = asDate(item.published_at); return d && kstDateKey(d) === todayKey; });
+        setBig('news', 'ok', `${items.length}건`, `오늘 ${today.length}건 · 최근 ${data.keep_days || 3}일 · 갱신 ${timeText(data.fetched_at)}`);
+        list.classList.toggle('is-stale', Boolean(data.fetch_error) || unreachable);
+        list.replaceChildren(...(items.length ? items.map((item) => newsRow(item, todayKey))
+          : [noteRow(`최근 ${data.keep_days || 3}일 기사 ${data.total_articles || 0}건 중 관련 기사 없음`)]));
+        if (data.fetch_error || unreachable) notes.push(`갱신 실패 · ${lastSuccessText(data.fetched_at)} 목록`);
+        if (data.ai === 'off') notes.push('AI 꺼짐 · 키워드로 고름');
+        else if (data.ai === 'partial') notes.push(`AI 분류 실패 ${data.unjudged}건은 키워드로 대신`);
+      }
+      notice.hidden = !notes.length;
+      notice.textContent = notes.join(' · ');
+    }
+    async function loadNews() {
+      try {
+        const response = await fetch('/api/news', { cache: 'no-store' });
+        if (!response.ok) throw new Error('news unavailable');
+        lastNews = await response.json();
+        renderNews(lastNews);
+      } catch (_error) {
+        renderNews(lastNews || {}, true);
+      }
+    }
+
+    // ── 출퇴근 (/api/attendance) — 전날 기록, 사무실/현장팀 탭 ──────────
+    let lastAttendance = null;
+    let attTab = 'office';
+    function attTime(value) {
+      return value ? el('td', 't', value) : el('td', 'none', '기록 없음');
+    }
+    function attTable(group) {
+      const table = el('table', 'att-table');
+      const head = el('tr');
+      ['이름', '직위', '출근', '퇴근'].forEach((h) => head.append(el('th', '', h)));
+      const thead = el('thead'); thead.append(head);
+      const body = el('tbody');
+      group.people.forEach((p) => {
+        const row = el('tr');
+        row.append(el('td', '', p.name), el('td', 'pos', p.title || ''), attTime(p.check_in), attTime(p.check_out));
+        body.append(row);
+      });
+      if (!group.people.length) {
+        const row = el('tr'); const cell = el('td', 'pos', '해당 인원 없음'); cell.colSpan = 4; row.append(cell); body.append(row);
+      }
+      table.append(thead, body);
+      return table;
+    }
+    function renderAttendance(data, unreachable = false) {
+      const status = unreachable ? 'failed' : data.status;
+      const groups = data.groups || [];
+      const showTable = (status === 'ok' || status === 'stale') && !unreachable;
+      // 제목에는 항상 그 기록의 날짜를 박는다: 어느 날 기록인지가 화면에 보여야 다른 날을 어제로 오인하지 않는다.
+      setText('attTitle', showTable && data.day ? `출퇴근 ${dayLabel(data.day)}` : '출퇴근');
+      const notice = document.getElementById('attNotice');
+      notice.hidden = !(status === 'stale' && data.expected_day);
+      if (!notice.hidden) notice.textContent = `어제(${dayLabel(data.expected_day)}) 자료가 아직 없습니다 · 아래는 마지막 자료`;
+      const big = document.getElementById('attBig');
+      big.hidden = showTable;
+      if (!showTable) {
+        // 0명으로 채우지 않는다: '받은 적 없음·못 읽음'과 '아무도 안 찍음'을 섞지 않는다.
+        if (status === 'not_configured') setBig('att', 'waiting', '준비 중', '근태 자료 연결 전');
+        else if (status === 'waiting') setBig('att', 'waiting', '자료 없음', '어제 날짜 근태 엑셀을 근태 폴더에 넣으면 표시됩니다');
+        else setBig('att', 'failed', '불러오지 못함', data.message || '근태 자료를 읽지 못했습니다');
+      }
+      const tabs = document.getElementById('attTabs');
+      tabs.hidden = !showTable;
+      const body = document.getElementById('attBody');
+      if (!showTable) { tabs.replaceChildren(); body.replaceChildren(); setText('attFoot', "'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)"); return; }
+      if (!groups.some((g) => g.key === attTab)) attTab = 'office';
+      tabs.replaceChildren(...groups.map((g) => {
+        const button = el('button', '', g.label);
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(g.key === attTab));
+        button.append(el('span', 'n tabular', `출근 ${g.checked_in}/${g.total}`));
+        button.addEventListener('click', () => { attTab = g.key; renderAttendance(lastAttendance); });
+        return button;
+      }));
+      const current = groups.find((g) => g.key === attTab);
+      body.replaceChildren(current ? attTable(current) : el('p', 'placeholder-copy', '해당 인원 없음'));
+      const foot = ["'기록 없음' = 출퇴근 버튼을 안 누름(결근 아님)"];
+      if (data.received_at) foot.push(`${dateText(data.received_at)} ${timeText(data.received_at)} 받음`);
+      if (data.excluded) foot.push('대표이사 제외');
+      setText('attFoot', foot.join(' · '));
+    }
+    async function loadAttendance() {
+      try {
+        const response = await fetch('/api/attendance', { cache: 'no-store' });
+        if (!response.ok) throw new Error('attendance unavailable');
+        lastAttendance = await response.json();
+        renderAttendance(lastAttendance);
+      } catch (_error) {
+        renderAttendance(lastAttendance || {}, true);
+      }
+    }
+
+    // ── 상세 서랍 ────────────────────────────────────────────
+    function openDetail(key, trigger) {
+      drawer.querySelectorAll('[data-section]').forEach((section) => {
+        section.hidden = section.dataset.section !== key;
+      });
+      drawer.scrollTop = 0;
+      lastTrigger = trigger;
+      drawer.hidden = false;
+      backdrop.hidden = false;
+      document.getElementById('drawerClose').focus();
+    }
+    function closeDetail() {
+      drawer.hidden = true;
+      backdrop.hidden = true;
+      if (lastTrigger) lastTrigger.focus();
+    }
+    document.querySelectorAll('[data-detail]').forEach((card) => {
+      card.addEventListener('click', () => openDetail(card.dataset.detail, card));
+    });
+    document.getElementById('drawerClose').addEventListener('click', closeDetail);
+    backdrop.addEventListener('click', closeDetail);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !drawer.hidden) closeDetail();
+    });
+
+    function renderToday() {
+      const now = new Date();
+      const label = new Intl.DateTimeFormat('ko-KR', {
+        timeZone: KST, year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
+      }).format(now);
+      setText('todayLabel', `${label} · KST`);
+    }
+
+    renderToday();
+    if (isFile) {
+      renderNotice('파일로 열었습니다. 실행 중인 대시보드 서버에서 데이터를 표시합니다.', 'is-demo');
+    } else {
+      loadDashboard();
+      loadGoogle();
+      loadBriefing();
+      loadTodos();
+      loadWorklog();
+      loadAttendance();
+      loadNews();
+      document.getElementById('briefingOpen').addEventListener('click', (event) =>
+        openDetail('calendar', event.currentTarget));
+      if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
+        openDetail('calendar', document.getElementById('calendarCard'));
+      }
+      window.setInterval(loadDashboard, 60000);
+      window.setInterval(loadGoogle, 60000);
+      window.setInterval(loadBriefing, 60000);
+      window.setInterval(loadTodos, 60000);
+      window.setInterval(loadWorklog, 60000);
+      window.setInterval(loadAttendance, 60000);
+      window.setInterval(loadNews, 60000);
+      // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
+      window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
+    }
+  })();
+</script>
+</body>
+</html>
