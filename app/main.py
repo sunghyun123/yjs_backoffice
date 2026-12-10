@@ -33,6 +33,16 @@ from app.google_runtime import GoogleCollector, GoogleWorkspaceRuntime
 from app.google_workspace import DemoGoogleWorkspaceCollector, GoogleWorkspaceCollector
 from app.mail import MailAccount, MailCollector
 from app.mail_day import MailDayReader
+from app.news import (
+    ClaudeNewsClassifier,
+    DemoFeedFetcher,
+    FeedFetcher,
+    HttpFeedFetcher,
+    KeywordNewsClassifier,
+    NewsClassifier,
+    NewsRuntime,
+    NewsSnapshot,
+)
 from app.repository import DashboardRepository, ThinkWiseRepository
 from app.runtime import DashboardRuntime
 from app.security import install_security_middleware
@@ -60,6 +70,8 @@ def create_app(
     mail_day_reader: MailDayReader | None = None,
     briefing_generator: BriefingGenerator | None = None,
     worklog_summary_generator: SummaryGenerator | None = None,
+    news_fetcher: FeedFetcher | None = None,
+    news_classifier: NewsClassifier | None = None,
 ) -> FastAPI:
     runtime_settings = settings or get_settings()
     runtime_repository = repository or _make_repository(runtime_settings)
@@ -100,6 +112,12 @@ def create_app(
         generator=worklog_summary_generator or _make_summary_generator(runtime_settings),
         timezone=runtime_settings.timezone,
     )
+    news_runtime = NewsRuntime(
+        fetcher=news_fetcher or _make_news_fetcher(runtime_settings),
+        classifier=news_classifier or _make_news_classifier(runtime_settings),
+        timezone=runtime_settings.timezone,
+        refresh_interval_sec=runtime_settings.news_refresh_seconds,
+    )
     oauth_manager = google_oauth_manager or GoogleOAuthManager(
         runtime_settings,
         service,
@@ -114,9 +132,12 @@ def create_app(
         await google_runtime.start()
         await briefing_runtime.start()
         await summary_runtime.start()
+        if runtime_settings.news_enabled:
+            await news_runtime.start()
         try:
             yield
         finally:
+            await news_runtime.stop()
             await summary_runtime.stop()
             await briefing_runtime.stop()
             await google_runtime.stop()
@@ -149,6 +170,8 @@ def create_app(
         briefing_state = briefing_runtime.snapshot()
         result["briefing"] = {"status": briefing_state.status, "calls": briefing_state.calls}
         result["worklog_summary"] = {"enabled": summary_runtime.enabled}
+        news_state = news_runtime.snapshot()
+        result["news"] = {"status": news_state.status, "ai": news_state.ai, "fetch_error": news_state.fetch_error}
         return result
 
     @app.get("/api/google", response_model=GoogleWorkspaceSnapshot)
@@ -170,6 +193,11 @@ def create_app(
     def attendance() -> AttendanceSnapshot:
         # 개발 PC가 보낸 전날 근태 파일을 읽기만 한다. 볼 수 있는 사람 = 대시보드 허용 목록(대표이사, 인가 A안).
         return attendance_source.snapshot()
+
+    @app.get("/api/news", response_model=NewsSnapshot)
+    async def news() -> NewsSnapshot:
+        # 쌓아 둔 목록만 읽는다. 피드 받기·AI 판정은 서버 루프(NewsRuntime.tick)에서만 일어난다.
+        return news_runtime.snapshot()
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
@@ -421,3 +449,17 @@ def _make_briefing_generator(settings: Settings) -> BriefingGenerator | None:
     if not settings.briefing_ai_ready:
         return None
     return ClaudeBriefingGenerator(settings.anthropic_api_key.get_secret_value())
+
+
+def _make_news_fetcher(settings: Settings) -> FeedFetcher:
+    if settings.app_demo_mode:
+        return DemoFeedFetcher(settings.timezone)
+    return HttpFeedFetcher()
+
+
+def _make_news_classifier(settings: Settings) -> NewsClassifier | None:
+    if settings.app_demo_mode:
+        return KeywordNewsClassifier()
+    if not settings.news_ai_ready:
+        return None
+    return ClaudeNewsClassifier(settings.anthropic_api_key.get_secret_value())

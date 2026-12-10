@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     # 브리핑과 같은 ANTHROPIC_API_KEY를 쓴다. 꺼져 있으면 화면은 규칙 문장(가지 N건 · 맵)으로 대신한다.
     worklog_summary_ai_enabled: bool = True
 
+    # 전기신문 관련 뉴스(2026-12-10 대표이사 요청). 전체기사 RSS를 이 주기로 받고, 관련 여부는 AI가 고른다(B안).
+    # AI로 나가는 것은 공개 기사 제목·요약 앞부분뿐. 키가 없거나 꺼져 있으면 키워드로 대신 고르고 화면에 표시한다.
+    news_enabled: bool = True
+    news_ai_enabled: bool = True
+    news_refresh_seconds: int = Field(default=1800, ge=300, le=86400)
+
     # 직원 출퇴근(요구 6). 개발 PC가 보낸 '전날' 근태 JSON 경로(scripts/receive_attendance_export.py가 쓰는 파일).
     # 비어 있으면 카드는 '준비 중'. 볼 수 있는 사람은 대시보드 허용 목록 = 대표이사(2026-12-08 결정, 인가 A안).
     attendance_export_path: str = ""
@@ -317,6 +323,10 @@ class Settings(BaseSettings):
     @property
     def worklog_summary_ai_ready(self) -> bool:
         return self.worklog_summary_ai_enabled and bool(self.anthropic_api_key.get_secret_value())
+
+    @property
+    def news_ai_ready(self) -> bool:
+        return self.news_ai_enabled and bool(self.anthropic_api_key.get_secret_value())
 
     @property
     def google_authorized(self) -> bool:

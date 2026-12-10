@@ -179,6 +179,14 @@
   .work-summary { margin: 0 0 6px; }
 
 
+  /* 전기신문 관련 뉴스(2026-12-10): 직원별 한 일 오른쪽 칸. 링크가 있어 카드 전체는 버튼이 아니다 */
+  .news-notice { margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 12px; font-weight: 650; }
+  .news-list { overflow-y: auto; }
+  .news-list .k { width: 44px; }
+  .news-list a { color: var(--text); text-decoration: none; }
+  .news-list a:hover, .news-list a:focus-visible { color: var(--blue); text-decoration: underline; }
+  .news-list .tag { margin-right: 6px; font-size: 11px; }
+
   /* 출퇴근(요구 6): 오른쪽 세로 2칸. 사무실 10명이 1600×900에서 스크롤 없이 들어가게 (2026-12-08 목업 v2 승인) */
   .card.att { grid-column: 3; grid-row: span 2; }
   .att-tabs { display: flex; gap: 6px; }
@@ -258,12 +266,22 @@
 
     <!-- 요구 5: 직원별 한 일 — 어제(KST) 하루 (2026-12-09 오늘→어제, 출퇴근 카드와 같은 기준) -->
     <!-- 웹버전 서버가 보낸 집계(/api/worklog). 사람마다 AI 한 줄 요약 + 건수. 가지 제목 자체는 응답에 없다 -->
-    <button type="button" class="card span-2" data-detail="worklog" id="worklogCard">
+    <!-- 2026-12-10 뉴스 카드 자리를 만들려고 가로 2칸 → 1칸(대표이사 화면 1600×900 스크롤 없음 유지). 긴 요약은 서랍에서 -->
+    <button type="button" class="card" data-detail="worklog" id="worklogCard">
       <div class="card-head"><h2 id="worklogTitle">직원별 한 일</h2><span class="meta" id="worklogMeta">씽크와이즈 웹버전</span></div>
       <div class="big" id="worklogBig"><strong class="tabular" id="worklogCount">…</strong><span id="worklogBigNote">불러오는 중</span></div>
       <ul class="list work-list" id="worklogCardList"></ul>
       <span class="card-foot">사람별 상세 ›</span>
     </button>
+
+    <!-- 전기신문 관련 뉴스(/api/news). 서버가 30분마다 전체기사 RSS를 받고 AI가 관련 기사만 고른다.
+         AI는 고르기만 한다: 제목은 기사 원문 그대로, 링크는 서버가 전기신문 주소만 통과시킨다 -->
+    <div class="card" id="newsCard" aria-label="전기신문 관련 뉴스">
+      <div class="card-head"><h2>전기신문 관련 뉴스</h2><span class="meta" id="newsMeta">한전·송배전·전기공사</span></div>
+      <div class="big is-waiting" id="newsBig"><strong class="tabular">…</strong><span>불러오는 중</span></div>
+      <p class="news-notice" id="newsNotice" hidden></p>
+      <ul class="list news-list" id="newsList"></ul>
+    </div>
 
   </section>
 </main>
@@ -871,6 +889,68 @@
       }
     }
 
+    // ── 전기신문 관련 뉴스 (/api/news) ─────────────────────────────────
+    let lastNews = null;
+    const NEWS_LINK_PREFIX = 'https://www.electimes.com/';
+    function newsRow(item, todayKey) {
+      const when = asDate(item.published_at);
+      // 오늘 기사는 시각만, 이전 기사는 날짜만(KST 달력).
+      const key = when && kstDateKey(when) === todayKey ? timeText(when) : dateText(when);
+      const row = cardRow(key, '');
+      const value = row.lastElementChild;
+      // 분류 꼬리표는 제목 앞에: 긴 제목이 '…'로 잘려도 꼬리표는 보인다.
+      if (item.picked_by === 'keyword') value.append(el('span', 'tag warn', '키워드'));
+      else if (item.category) value.append(el('span', 'tag todo', item.category));
+      if (typeof item.link === 'string' && item.link.startsWith(NEWS_LINK_PREFIX)) {
+        const a = el('a', '', item.title);
+        a.href = item.link;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.title = item.title;
+        value.append(a);
+      } else {
+        value.append(item.title);   // 서버가 걸렀어야 할 주소: 링크 없이 제목만
+      }
+      return row;
+    }
+    function renderNews(data, unreachable = false) {
+      const notice = document.getElementById('newsNotice');
+      const list = document.getElementById('newsList');
+      const items = data.items || [];
+      const status = unreachable && !data.fetched_at ? 'failed' : data.status;
+      const notes = [];
+      if (status === 'waiting') {
+        setBig('news', 'waiting', '수집 대기', '첫 수집 전');
+        list.replaceChildren();
+      } else if (status === 'failed') {
+        // 0건으로 채우지 않는다: 못 받은 것과 '관련 기사 없음'을 섞지 않는다.
+        setBig('news', 'failed', '불러오지 못함', '전기신문 RSS 연결 실패');
+        list.replaceChildren();
+      } else {
+        const todayKey = kstDateKey(new Date());
+        const today = items.filter((item) => { const d = asDate(item.published_at); return d && kstDateKey(d) === todayKey; });
+        setBig('news', 'ok', `${items.length}건`, `오늘 ${today.length}건 · 최근 ${data.keep_days || 3}일 · 갱신 ${timeText(data.fetched_at)}`);
+        list.classList.toggle('is-stale', Boolean(data.fetch_error) || unreachable);
+        list.replaceChildren(...(items.length ? items.map((item) => newsRow(item, todayKey))
+          : [noteRow(`최근 ${data.keep_days || 3}일 기사 ${data.total_articles || 0}건 중 관련 기사 없음`)]));
+        if (data.fetch_error || unreachable) notes.push(`갱신 실패 · ${lastSuccessText(data.fetched_at)} 목록`);
+        if (data.ai === 'off') notes.push('AI 꺼짐 · 키워드로 고름');
+        else if (data.ai === 'partial') notes.push(`AI 분류 실패 ${data.unjudged}건은 키워드로 대신`);
+      }
+      notice.hidden = !notes.length;
+      notice.textContent = notes.join(' · ');
+    }
+    async function loadNews() {
+      try {
+        const response = await fetch('/api/news', { cache: 'no-store' });
+        if (!response.ok) throw new Error('news unavailable');
+        lastNews = await response.json();
+        renderNews(lastNews);
+      } catch (_error) {
+        renderNews(lastNews || {}, true);
+      }
+    }
+
     // ── 출퇴근 (/api/attendance) — 전날 기록, 사무실/현장팀 탭 ──────────
     let lastAttendance = null;
     let attTab = 'office';
@@ -986,6 +1066,7 @@
       loadTodos();
       loadWorklog();
       loadAttendance();
+      loadNews();
       document.getElementById('briefingOpen').addEventListener('click', (event) =>
         openDetail('calendar', event.currentTarget));
       if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
@@ -997,6 +1078,7 @@
       window.setInterval(loadTodos, 60000);
       window.setInterval(loadWorklog, 60000);
       window.setInterval(loadAttendance, 60000);
+      window.setInterval(loadNews, 60000);
       // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
       window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
     }
