@@ -11,7 +11,7 @@ import {
   parseServerUrl,
 } from "./relay.js";
 
-const server = new McpServer({ name: "yj-mail", version: "0.1.0" });
+const server = new McpServer({ name: "yj-mail", version: "0.1.1" });
 
 server.registerTool(
   "get_mail",

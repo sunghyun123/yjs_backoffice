@@ -1,6 +1,6 @@
 {
   "name": "yj-mail-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "대표이사 메일 하루 조회 MCP 중계 (Claude Desktop 확장)",
   "main": "server/index.js",
   "directories": {
