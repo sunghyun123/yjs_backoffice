@@ -1,4 +1,5 @@
 import base64
+import re
 import imaplib
 import logging
 from datetime import datetime
@@ -6,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.domain import MailSnapshot
-from app.mail import MailAccount, MailCollector, decode_mime_header
+from app.mail import MailAccount, MailCollector, decode_mime_header, literal_parts_with_uid
 from app.service import DashboardService, DemoRepository
 from app.state_store import DashboardStateStore
 
@@ -336,3 +337,41 @@ def test_daou_excluded_sender_domains_are_normalized() -> None:
 
     assert settings.daou_excluded_sender_domains == ("yec95.com", "b.test")
     assert Settings().daou_excluded_sender_domains == ("yec95.com",)
+
+
+class NaverStyleImap(SenderImap):
+    """네이버 실측(2026-12-10): UID를 헤더 내용 앞이 아니라 뒤의 별도 조각에 붙인다."""
+
+    def uid(self, command, *args):
+        status, data = super().uid(command, *args)
+        if command == "SEARCH":
+            return status, data
+        moved: list = []
+        for part in data:
+            if isinstance(part, tuple):
+                uid = re.search(rb"UID (\d+) ", part[0]).group(1)
+                moved += [(re.sub(rb"UID \d+ ", b"", part[0]), part[1]), b" UID " + uid + b")"]
+        return status, moved
+
+
+def test_mail_collector_reads_uid_placed_after_header_literal() -> None:
+    # 고치기 전에는 UID를 앞에서만 찾아 네이버 안 읽은 819통이 전부 '판정 못 함' → 계정 실패였다.
+    fake = NaverStyleImap(_mixed_senders())
+
+    snapshot = _daou_collector(fake, ("yec95.com",)).collect()
+
+    assert snapshot.stale is False
+    assert snapshot.unread_by_account == {"daou": 3}
+    assert [item.sender for item in snapshot.items] == ["b@yec95.com", "Look", "Ext"]
+
+
+def test_trailing_uid_is_never_borrowed_from_the_next_message() -> None:
+    # 앞에도 뒤에도 UID가 없는 메일은 다음 메일의 UID를 빌려 오지 않고 None으로 남는다(→ 계정 실패).
+    data = [
+        (b"1 (BODY[HEADER] {1}", b"a"),
+        (b"2 (UID 7 BODY[HEADER] {1}", b"b"),
+        b")",
+        (b"3 (BODY[HEADER] {1}", b"c"),
+        b" UID 9)",
+    ]
+    assert literal_parts_with_uid(data) == [(None, b"a"), (b"7", b"b"), (b"9", b"c")]

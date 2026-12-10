@@ -27,6 +27,7 @@ from app.mail import (
     MailAccount,
     decode_mime_header,
     default_imap_factory,
+    literal_parts_with_uid,
 )
 
 
@@ -394,13 +395,11 @@ class MailDayReader:
         if status != "OK":
             raise ValueError("메일 본문 조회 실패")
         results: list[tuple[bytes, bytes]] = []
-        for part in data:
-            if not (isinstance(part, tuple) and isinstance(part[1], bytes)):
-                continue
-            uid = _UID_RE.search(part[0])
+        # 네이버는 UID를 본문 뒤 조각에 붙인다 → 위치와 무관하게 찾는 공용 함수를 쓴다.
+        for uid, body in literal_parts_with_uid(data):
             if uid is None:
                 raise ValueError("본문 응답에 UID가 없습니다")
-            results.append((uid.group(1), part[1]))
+            results.append((uid, body))
         return results
 
     def _to_message(

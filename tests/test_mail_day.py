@@ -315,3 +315,28 @@ def test_mail_day_api_uses_kst_today_and_validates_range() -> None:
     assert requested == [datetime.now(KST).date() - timedelta(days=1)]
     assert response.json()["timezone"] == "Asia/Seoul"
     assert too_far.status_code == 422
+
+
+class NaverStyleDayImap(FakeDayImap):
+    """네이버 실측(2026-12-10): 본문 조회 응답에서 UID가 본문 뒤 조각에 붙는다."""
+
+    def uid(self, command: str, *args):
+        status, data = super().uid(command, *args)
+        if command == "SEARCH" or args[1] == "(INTERNALDATE)":
+            return status, data
+        moved: list = []
+        for part in data:
+            if isinstance(part, tuple):
+                head = part[0].decode()
+                seq, rest = head.split(" (UID ", 1)
+                uid, tail = rest.split(" ", 1)
+                moved += [(f"{seq} ({tail}".encode(), part[1]), f" UID {uid})".encode()]
+        return status, moved
+
+
+def test_body_uid_after_literal_is_read_for_naver() -> None:
+    fake = NaverStyleDayImap({INBOX: [("25-Oct-2026 09:00:00 +0900", raw_message("s", "body"))]})
+    result = make_reader({"naver": fake}).read_day(date(2026, 10, 25))
+
+    assert result.accounts[0].ok is True
+    assert [message.subject for message in result.messages] == ["s"]

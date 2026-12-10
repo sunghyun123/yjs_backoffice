@@ -20,10 +20,29 @@ logger = logging.getLogger(__name__)
 
 # 보낸 사람 헤더를 한 번에 읽는 메일 수. 명령 한 줄 길이를 서버 한도 안에 두려고 나눈다.
 _FROM_FETCH_CHUNK = 100
-_UID_IN_FETCH = re.compile(rb"UID (\d+)")
+_UID_IN_FETCH = re.compile(rb"\bUID (\d+)")
 # 광고 메일 표시. 정보통신망법상 광고 메일은 제목 맨 앞에 "(광고)"를 붙인다(2026-12-09 사용자 요청:
 # 제목에 "(광고)"가 들어가면 화면에서 뺀다). 괄호 안 공백 정도만 허용하고 "[광고]" 등 다른 모양은 보지 않는다.
 _AD_SUBJECT = re.compile(r"\(\s*광고\s*\)")
+
+
+def literal_parts_with_uid(data: list) -> list[tuple[bytes | None, bytes]]:
+    """UID FETCH 응답에서 (UID, 내용 조각) 쌍을 뽑는다. UID를 못 찾으면 None.
+
+    UID가 응답 어디에 붙는지는 서버마다 다르다(RFC 3501은 순서를 정하지 않음).
+    다우·Gmail·한메일은 내용 앞(`1 (UID 5 BODY[...] {n}`)에, 네이버는 내용 뒤의
+    별도 조각(`b' UID 5)'`)에 붙인다(2026-12-10 실측). 그래서 앞에서 못 찾으면 바로 다음
+    조각에서 찾는다. 다음 조각이 다음 메일의 시작(tuple)이면 보지 않는다 — 남의 UID를 붙이지 않게.
+    """
+    results: list[tuple[bytes | None, bytes]] = []
+    for index, part in enumerate(data):
+        if not (isinstance(part, tuple) and isinstance(part[1], bytes)):
+            continue
+        match = _UID_IN_FETCH.search(part[0]) if isinstance(part[0], bytes) else None
+        if match is None and index + 1 < len(data) and isinstance(data[index + 1], bytes):
+            match = _UID_IN_FETCH.search(data[index + 1])
+        results.append((match.group(1) if match else None, part[1]))
+    return results
 
 
 def is_ad_subject(subject: str) -> bool:
@@ -252,13 +271,10 @@ class MailCollector:
             if status != "OK":
                 raise ValueError("메일 보낸 사람 조회 실패")
             # 덩어리마다 바로 기억한다: 첫 주기가 중간에 실패해도 다음 주기는 이어서 읽는다.
-            for part in data:
-                if not (isinstance(part, tuple) and isinstance(part[1], bytes)):
-                    continue
-                match = _UID_IN_FETCH.search(part[0])
-                if match is None:
-                    continue
-                message = BytesParser(policy=policy.default).parsebytes(part[1])
+            for uid, header in literal_parts_with_uid(data):
+                if uid is None:
+                    continue  # 판정 못 한 메일은 아래 missing 검사가 실패로 올린다
+                message = BytesParser(policy=policy.default).parsebytes(header)
                 _, address = parseaddr(decode_mime_header(message.get("From")))
                 if _is_excluded_sender(address.strip(), domains):
                     verdict: str | None = "sender"
@@ -266,7 +282,7 @@ class MailCollector:
                     verdict = "ad"
                 else:
                     verdict = None
-                verdicts[match.group(1)] = verdict
+                verdicts[uid] = verdict
         missing = sum(1 for uid in unseen if uid not in verdicts)
         if missing:
             # 응답에서 빠진 메일은 판정할 수 없다. 사내 메일이 섞일 수 있으니 실패로 알린다.
