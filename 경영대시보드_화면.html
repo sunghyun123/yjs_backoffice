@@ -88,6 +88,30 @@
   }
   .briefing p { margin: 0; font-size: 15px; color: var(--text-faint); }
 
+  /* 바로가기: 다른 사내 시스템 링크(/api/shortcuts, 설정 파일 data/shortcuts.json).
+     제목줄 안 빈 공간에 둔다 — 브리핑 아래 별도 줄이면 카드 줄이 최소 높이(250px)에 걸려 1600×900에서 약 19px 스크롤이 생긴다.
+     아이콘은 이름 첫 글자 배지 — 외부 파비콘을 쓰면 CSP(img-src 'self')를 넓히고 접속 주소를 Google에 알려야 한다. */
+  .shortcuts { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .shortcuts .label { flex: none; color: var(--text-faint); font-size: 13px; font-weight: 650; margin-right: 4px; }
+  .shortcuts a {
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+    color: var(--text); font-size: 14px; font-weight: 650; text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .shortcuts a:hover, .shortcuts a:focus-visible { border-color: var(--blue); background: var(--blue-soft); }
+  .shortcuts .initial {
+    display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+    font-size: 13px; font-weight: 750;
+  }
+  .shortcuts .c0 { background: var(--blue-soft); color: var(--blue); }
+  .shortcuts .c1 { background: var(--green-soft); color: var(--green); }
+  .shortcuts .c2 { background: var(--purple-soft); color: var(--purple); }
+  .shortcuts .c3 { background: var(--cyan-soft); color: var(--cyan); }
+  .shortcuts .c4 { background: var(--orange-soft); color: var(--orange); }
+  .shortcuts .note { color: var(--text-faint); font-size: 13px; }
+  .shortcuts .note.is-failed { color: var(--red); font-weight: 650; }
+
   /* 카드 줄 높이 = (화면 높이 − 카드 위쪽 약 200px − 아래 여백·줄 간격 약 35px) ÷ 2, 최소 250px.
      1600×900 모니터에서 브라우저를 최대화하면 보이는 높이가 약 770px라 고정 높이면 넘친다(CHG-0057). */
   .grid {
@@ -223,6 +247,11 @@
       <h1>경영 대시보드</h1>
       <p class="date tabular" id="todayLabel">—</p>
     </div>
+    <!-- 바로가기: 다른 사내 시스템으로 이동(새 탭). 목록 = 서버 설정 파일 data/shortcuts.json -->
+    <nav class="shortcuts" id="shortcuts" aria-label="바로가기">
+      <span class="label">바로가기</span>
+      <span class="note">불러오는 중</span>
+    </nav>
     <div class="sync tabular">
       <span>메일 <strong id="mailUpdated">—</strong></span>
       <span>Google <strong id="googleUpdated">—</strong></span>
@@ -951,6 +980,46 @@
       }
     }
 
+    // ── 바로가기 (/api/shortcuts) ────────────────────────────────────
+    let lastShortcuts = null;
+    function shortcutLink(item, index) {
+      // 서버가 http(s)만 통과시키지만 href에 넣기 전에 한 번 더 확인한다(javascript: 주소 차단).
+      if (typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url)) return null;
+      const a = el('a');
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.title = item.url;
+      const title = String(item.title || '');
+      a.append(el('span', `initial c${index % 5}`, Array.from(title)[0] || '·'), title);
+      return a;
+    }
+    function renderShortcuts(data) {
+      const nav = document.getElementById('shortcuts');
+      const nodes = [el('span', 'label', '바로가기')];
+      if (!data || data.status !== 'ok') {
+        // 파일을 못 읽은 것을 '바로가기 없음'과 같은 모양으로 그리지 않는다.
+        nodes.push(el('span', 'note is-failed', (data && data.error) || '바로가기 목록을 불러오지 못했습니다.'));
+      } else {
+        const links = (data.items || []).map(shortcutLink).filter(Boolean);
+        if (!links.length) nodes.push(el('span', 'note', '등록된 바로가기 없음'));
+        nodes.push(...links);
+        if (data.skipped) nodes.push(el('span', 'note is-failed', `설정 파일 ${data.skipped}줄 건너뜀`));
+      }
+      nav.replaceChildren(...nodes);
+    }
+    async function loadShortcuts() {
+      try {
+        const response = await fetch('/api/shortcuts', { cache: 'no-store' });
+        if (!response.ok) throw new Error('shortcuts unavailable');
+        lastShortcuts = await response.json();
+        renderShortcuts(lastShortcuts);
+      } catch (_error) {
+        // 서버 연결이 잠깐 끊겨도 직전 목록(링크 주소)은 그대로 쓸 수 있으니 지우지 않는다.
+        if (!lastShortcuts) renderShortcuts(null);
+      }
+    }
+
     // ── 출퇴근 (/api/attendance) — 전날 기록, 사무실/현장팀 탭 ──────────
     let lastAttendance = null;
     let attTab = 'office';
@@ -1067,6 +1136,7 @@
       loadWorklog();
       loadAttendance();
       loadNews();
+      loadShortcuts();
       document.getElementById('briefingOpen').addEventListener('click', (event) =>
         openDetail('calendar', event.currentTarget));
       if (googleCallbackResult === 'connected' || googleCallbackResult === 'denied') {
@@ -1079,6 +1149,7 @@
       window.setInterval(loadWorklog, 60000);
       window.setInterval(loadAttendance, 60000);
       window.setInterval(loadNews, 60000);
+      window.setInterval(loadShortcuts, 60000);
       // 자정에 날짜·'오늘' 거르기가 바뀌도록 Google 자료가 없어도 1분마다 다시 그린다.
       window.setInterval(() => { renderToday(); if (lastGoogle) renderGoogle(lastGoogle); }, 60000);
     }

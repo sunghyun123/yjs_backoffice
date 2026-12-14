@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     thinkwise_index_max_age_seconds: int = Field(default=180, ge=60, le=3600)
 
     sqlite_path: Path = Path("data/dashboard.db")
+    # 상단 바로가기 목록. 요청마다 읽으므로 파일을 고치면 서버 재시작 없이 새로고침으로 반영된다.
+    shortcuts_path: Path = Path("data/shortcuts.json")
     mail_refresh_seconds: int = Field(default=300, ge=60, le=3600)
     mail_daou_enabled: bool = False
     mail_daou_host: str = "imap.daouoffice.com"
@@ -306,6 +308,11 @@ class Settings(BaseSettings):
         path = self.sqlite_path
         if str(path) == ":memory:":
             return path
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def resolved_shortcuts_path(self) -> Path:
+        path = self.shortcuts_path
         return path if path.is_absolute() else PROJECT_ROOT / path
 
     @property

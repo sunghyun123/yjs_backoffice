@@ -47,6 +47,7 @@ from app.repository import DashboardRepository, ThinkWiseRepository
 from app.runtime import DashboardRuntime
 from app.security import install_security_middleware
 from app.service import DashboardService, DemoRepository
+from app.shortcuts import ShortcutsSnapshot, load_shortcuts
 from app.state_store import DashboardStateStore
 from app.web_worklog import DemoWorklogSource, WebWorklogSource, WorklogSnapshot
 from app.worklog_summary import (
@@ -198,6 +199,11 @@ def create_app(
     async def news() -> NewsSnapshot:
         # 쌓아 둔 목록만 읽는다. 피드 받기·AI 판정은 서버 루프(NewsRuntime.tick)에서만 일어난다.
         return news_runtime.snapshot()
+
+    @app.get("/api/shortcuts", response_model=ShortcutsSnapshot)
+    def shortcuts() -> ShortcutsSnapshot:
+        # 설정 파일을 요청마다 읽는다(작은 파일). 파일만 고치면 재시작 없이 반영된다.
+        return load_shortcuts(runtime_settings.resolved_shortcuts_path)
 
     @app.get("/api/mail/day", response_model=MailDayResult)
     def mail_day(days_ago: int = Query(default=1, ge=0, le=30)) -> MailDayResult:
