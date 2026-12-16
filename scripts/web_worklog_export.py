@@ -13,6 +13,10 @@
   레포가 공개라 실명을 넣지 않는다). **명단 이름으로 시작하는 맵**의 행만 내보내고, 나머지 맵(퇴사자·채용·기타)의 행은
   제목은 물론 행 자체가 이 서버 밖으로 나가지 않고 개수만 `excluded`로 알린다. 제목은 명단 직원의 행에만 붙인다.
   제목은 대시보드 서버가 직원별 한 줄 AI 요약에 쓴다(기획서 v3 결정 5, 사용자 결정 2026-12-08).
+- **대표이사 맵의 오늘 가지(`plan`, 2026-12-16):** `~/yjs_worklog/plan_map.txt`에 맵 번호(Fno)가 적혀 있을 때만
+  그 맵의 `M월 > … > D 요일` 가지 바로 아래 제목을 함께 내보낸다(AI 브리핑 재료).
+  **그 아래 단계는 읽지 않는다** — 실측(2026-12-16)에서 인사 관련 내용이 나왔다. **파일이 없으면 조회도 전송도 하지 않는다**
+  — 대표이사 동의 전에는 파일을 만들지 않는 것이 곧 '꺼짐'이다. 이 조회가 실패해도 직원별 집계는 그대로 나간다.
 - 누구 몫으로 셀지(작업자 판정)는 여기서 하지 않는다. 대시보드 레포 `app/web_worklog.py`가 테스트와 함께 한다.
 
 사용(개발 PC에서 시험):  ssh tw-prod 'python3 -' < scripts/web_worklog_export.py > data/worklog/web_worklog.json
@@ -23,17 +27,20 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
+import re
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
 SCHEMA = 2
 ROSTER_PATH = Path(os.environ.get("WORKLOG_ROSTER_PATH") or Path.home() / "yjs_worklog" / "roster.txt")
+PLAN_MAP_PATH = Path(os.environ.get("WORKLOG_PLAN_MAP_PATH") or Path.home() / "yjs_worklog" / "plan_map.txt")
 TITLE_MAX = 120  # 요약 재료로 충분한 길이. 긴 붙여넣기 글이 통째로 나가지 않게 자른다.
 MAX_ROWS = 200_000  # 하루 평소 6천~1만 행. 이보다 많으면 무언가 이상하니 잘린 결과 대신 실패로 알린다.
 
@@ -143,6 +150,67 @@ def filter_to_roster(
     return rows, {"maps": len(excluded_maps), "rows": excluded_rows}
 
 
+def plain_title(raw: str) -> str:
+    """현재 상태 표(TB_Items)의 제목은 `<title>"…"</title>` 꼴이다. 이력 표는 글자만 있다 — 둘 다 받는다."""
+    text = unescape(raw)
+    match = re.fullmatch(r'\s*<title>"?(.*?)"?</title>\s*', text, re.DOTALL)
+    return " ".join(html.unescape(match.group(1) if match else text).split())
+
+
+def is_day_branch(titles: list[str], today: date) -> bool:
+    """titles = [가지, 부모, 조부모]. '16 수'가 '12월' 아래(사이에 '3주차'가 있어도 됨)에 있으면 오늘 가지.
+
+    맵에는 연도가 없지만 날짜와 요일이 둘 다 맞아야 하므로 작년 가지는 걸리지 않는다.
+    """
+    weekday = "월화수목금토일"[today.weekday()]
+    if not re.fullmatch(rf"0?{today.day}\s*일?\s*\(?{weekday}(?:요일)?\)?", titles[0]):
+        return False
+    return any(re.fullmatch(rf"(?:{today.year}년\s*)?0?{today.month}월", title) for title in titles[1:])
+
+
+def read_plan(now: datetime) -> dict[str, object] | None:
+    """대표이사 맵의 오늘(KST) 가지 바로 아래 항목 제목만(그 아래 단계는 민감한 내용이 있어 읽지 않는다). 설정 파일이 없으면 None(꺼짐)."""
+    if not PLAN_MAP_PATH.exists():
+        return None
+    today = now.astimezone(KST).date()
+    try:
+        fno = int(PLAN_MAP_PATH.read_text(encoding="utf-8").strip())
+        candidates = run_sql(
+            f"""
+SELECT i.guid, IFNULL(i.title, ''), IFNULL(p.title, ''), IFNULL(g.title, '')
+  FROM TB_Items i
+  LEFT JOIN TB_Items p ON p.Fno = i.Fno AND p.guid = i.parent_guid
+  LEFT JOIN TB_Items g ON g.Fno = i.Fno AND g.guid = p.parent_guid
+ WHERE i.Fno = {fno} AND i.del_yn = 'N' AND CHAR_LENGTH(i.title) < 60
+   AND i.title REGEXP '(^|[^0-9])0?{today.day}[^0-9]*[월화수목금토일]';
+""",
+            4,
+        )
+        days = [row[0] for row in candidates if is_day_branch([plain_title(t) for t in row[1:]], today)]
+        items = [title[:TITLE_MAX] for title in read_child_titles(fno, days) if title]
+        # day_branches 0 = 오늘 가지를 아직 안 만듦(정상일 수 있음). 조회 실패(error)와 구분된다.
+        return {"day": today.isoformat(), "day_branches": len(days), "items": items}
+    except Exception as exc:  # noqa: BLE001 - 이 실패가 직원별 집계까지 막으면 안 된다
+        return {"day": today.isoformat(), "error": str(exc)[:200]}
+
+
+def read_child_titles(fno: int, parents: list[str]) -> list[str]:
+    """바로 아래 가지의 제목을 맵에 놓인 순서로."""
+    if not parents:
+        return []
+    if not all(re.fullmatch(r"[0-9A-Za-z{}_-]+", guid) for guid in parents):
+        raise RuntimeError("가지 식별자 형식이 다릅니다")
+    id_list = ",".join(f"'{guid}'" for guid in parents)
+    rows = run_sql(
+        f"""
+SELECT IFNULL(title, '') FROM TB_Items
+ WHERE Fno = {fno} AND del_yn = 'N' AND parent_guid IN ({id_list}) ORDER BY parent_guid, sequence;
+""",
+        1,
+    )
+    return [plain_title(title) for (title,) in rows]
+
+
 def target_window(now: datetime) -> tuple[datetime, datetime]:
     """센 하루 = 어제(KST) 00:00 이상 ~ 오늘(KST) 00:00 미만. now는 KST로 바꿔 달력을 읽는다(서버 시간대와 무관)."""
     today_start = now.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -217,6 +285,9 @@ def main() -> int:
         }
         json.dump(payload, sys.stdout, ensure_ascii=False, separators=(",", ":"))
         return 1
+    plan = read_plan(now)
+    if plan is not None:
+        payload["plan"] = plan
     json.dump(payload, sys.stdout, ensure_ascii=False, separators=(",", ":"))
     return 0
 

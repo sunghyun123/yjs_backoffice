@@ -49,6 +49,7 @@ from app.security import install_security_middleware
 from app.service import DashboardService, DemoRepository
 from app.shortcuts import ShortcutsSnapshot, load_shortcuts
 from app.state_store import DashboardStateStore
+from app.today_plan import PlanSource, WebPlanSource, demo_plan
 from app.web_worklog import DemoWorklogSource, WebWorklogSource, WorklogSnapshot
 from app.worklog_summary import (
     ClaudeSummaryGenerator,
@@ -104,6 +105,8 @@ def create_app(
         generator=briefing_generator or _make_briefing_generator(runtime_settings),
         timezone=runtime_settings.timezone,
         start_hour=runtime_settings.briefing_start_hour,
+        plan_source=_make_plan_source(runtime_settings),
+        plan_enabled=runtime_settings.briefing_plan_enabled,
     )
     worklog_source = _make_worklog_source(runtime_settings)
     attendance_source = _make_attendance_source(runtime_settings)
@@ -427,6 +430,13 @@ def _make_worklog_source(settings: Settings) -> WebWorklogSource | DemoWorklogSo
         max_age_seconds=settings.worklog_max_age_seconds,
         exclude_member_nos=settings.worklog_excluded_members,
     )
+
+
+def _make_plan_source(settings: Settings) -> PlanSource:
+    path = settings.resolved_worklog_export_path
+    if path is None and settings.app_demo_mode:
+        return demo_plan
+    return WebPlanSource(path, settings.timezone, max_age_seconds=settings.worklog_max_age_seconds)
 
 
 def _make_attendance_source(settings: Settings) -> AttendanceSource | DemoAttendanceSource:

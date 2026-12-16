@@ -53,7 +53,9 @@ class FakeGenerator:
         self.calls: list[list[str]] = []
         self.fail = fail
 
-    def generate(self, day: date, lines: list[str]) -> GeneratedBriefing:
+    def generate(
+        self, day: date, lines: list[str], plan_lines: list[str] | None = None
+    ) -> GeneratedBriefing:
         self.calls.append(list(lines))
         if self.fail:
             raise RuntimeError("api down")

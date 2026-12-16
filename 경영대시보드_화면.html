@@ -74,6 +74,8 @@
   }
   .briefing p { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .briefing p.is-live { color: var(--text); font-weight: 600; }
+  /* 맵까지 쓴 브리핑은 '일정 / 챙길 일' 두 줄이다. 각 줄이 길면 그 줄만 말줄임(전체는 서랍·마우스 올리기) */
+  .briefing p.is-live span { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
   .briefing p.is-failed { color: var(--text-soft); }
   .briefing p.is-failed strong { color: var(--red); margin-right: 6px; }
   .briefing .briefing-meta { flex: none; color: var(--text-faint); font-size: 13px; }
@@ -324,6 +326,10 @@
     <h2 id="calendarTitle">오늘 일정</h2>
     <p class="sub" id="calendarSub">Google 캘린더</p>
     <ul class="rows" id="calendarTodayRows"></ul>
+    <div id="planBlock" hidden>
+      <h3>씽크와이즈 오늘 가지 <span class="tabular" id="planCount"></span></h3>
+      <ul class="rows" id="planRows"></ul>
+    </div>
     <h3>이번 주 남은 일정</h3>
     <ul class="rows" id="calendarWeekRows"></ul>
     <p class="status-line" id="googleStatus" role="status" aria-live="polite"></p>
@@ -613,9 +619,18 @@
       const eventsText = (data.events || []).join(' · ');
       if (data.status === 'ok') {
         text.className = 'is-live';
-        text.textContent = data.text;
+        text.append(...data.text.split('\n').map((line) => el('span', '', line)));
         text.title = data.text;
         meta.textContent = `${timeText(data.generated_at)} 생성`;
+        // AI는 중요한 것만 추리므로 원래 몇 건이었는지 밝힌다(전부는 서랍에).
+        if (data.plan?.status === 'ok' && data.plan.items.length) {
+          meta.textContent += ` · 씽크와이즈 ${data.plan.items.length + data.plan.omitted}건 기준`;
+        } else if (data.plan?.branch_missing) {
+          meta.textContent += ' · 씽크와이즈에 오늘 날짜 가지 없음';
+        } else if (data.plan?.status === 'failed') {
+          meta.textContent += ' · 씽크와이즈 불러오지 못함';
+          meta.classList.add('is-warn');
+        }
         if (data.outdated) {
           meta.textContent += ' · 이후 일정 변경 있음';
           meta.classList.add('is-warn');
@@ -623,6 +638,12 @@
       } else if (data.status === 'no_events') {
         text.className = 'is-live';
         text.textContent = data.text || '오늘 일정 없음';
+        if (data.plan?.status === 'failed') {
+          meta.textContent = '씽크와이즈 불러오지 못함 · 캘린더만 확인';
+          meta.classList.add('is-warn');
+        } else if (data.plan?.branch_missing) {
+          meta.textContent = '씽크와이즈에 오늘 날짜 가지 없음 · 캘린더만 확인';
+        }
       } else if (data.status === 'failed' || data.status === 'disabled') {
         text.className = 'is-failed';
         text.append(el('strong', '', data.reason || '브리핑을 만들지 못함'), eventsText);
@@ -632,14 +653,29 @@
       }
     }
 
+    // 브리핑의 근거: AI가 고르기 전 맵 항목 전부. 꺼져 있으면 칸 자체를 숨긴다.
+    function renderPlan(plan) {
+      const block = document.getElementById('planBlock');
+      block.hidden = !plan || plan.status === 'off';
+      if (block.hidden) return;
+      setText('planCount', plan.status === 'ok' ? `${plan.items.length + plan.omitted}건` : '');
+      replaceRows('planRows', plan.items.map((item) => drawerRow('', item)),
+        plan.branch_missing ? '씽크와이즈에서 오늘 날짜 가지를 찾지 못했습니다. (예: 12월 › 3주차 › 16 수)'
+          : plan.status === 'ok' ? '오늘 날짜 가지에 적힌 항목이 없습니다.' : '씽크와이즈 자료를 불러오지 못했습니다.');
+      if (plan.omitted) document.getElementById('planRows').append(drawerRow('', `외 ${plan.omitted}건`));
+    }
+
     async function loadBriefing() {
       if (isFile) return;
       try {
         const response = await fetch('/api/briefing', { cache: 'no-store' });
         if (!response.ok) throw new Error('briefing unavailable');
-        renderBriefing(await response.json());
+        const data = await response.json();
+        renderBriefing(data);
+        renderPlan(data.day === kstDateKey(new Date()) ? data.plan : null);
       } catch (_error) {
         renderBriefing(null, true);
+        renderPlan(null);
       }
     }
 

@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     # 이 시각(KST) 전에는 만들지 않는다. 자정 직후에 하루 2회 중 1회를 써 버리지 않게 한다.
     briefing_start_hour: int = Field(default=6, ge=0, le=23)
 
+    # 브리핑에 대표이사 맵의 '오늘 가지' 항목을 함께 쓴다(2026-12-16). 항목 제목이 Anthropic으로 나가므로
+    # **대표이사 동의를 받은 뒤에만** 켠다. 웹버전 서버(.15)의 plan_map.txt도 있어야 자료가 온다(이중 잠금).
+    briefing_plan_enabled: bool = False
+
     # 직원별 오늘 한 일(요구 5). 웹버전 서버(.15)가 내보낸 JSON 파일 경로(scripts/web_worklog_export.py).
     # 비어 있으면 카드는 '준비 중'. 대시보드 서버는 웹버전 DB에 직접 붙지 않는다(방화벽을 넓히지 않음).
     worklog_export_path: str = ""
