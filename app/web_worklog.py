@@ -284,7 +284,11 @@ def summarize(
         visible = [p for no, p in people.items() if no in roster_nos and no not in exclude_member_nos]
         recorded = {p.name for p in visible}
         unmatched = [str(name) for name in payload.get("roster_unmatched") or []]
-        no_record = sorted(name for name in roster if name not in recorded and name not in unmatched)
+        # 제외 회원은 명단에 있어도 '기록 없음'에서도 뺀다(대표이사: 직원이 그 맵에서 한 일은 세야 해서 명단엔 남김).
+        hidden = {names[no] for no in exclude_member_nos if no in names}
+        no_record = sorted(
+            name for name in roster if name not in recorded and name not in unmatched and name not in hidden
+        )
     else:
         unmatched = []
         visible = [p for no, p in people.items() if no not in exclude_member_nos]

@@ -155,6 +155,24 @@ def test_members_without_records_are_listed_and_excluded_accounts_hidden() -> No
     assert snap.no_record == ["직원B", "직원C"]
 
 
+def test_excluded_member_in_roster_is_hidden_from_people_and_no_record() -> None:
+    # 2026-12-18 대표이사 지시: 대표이사 본인은 명단(.15 roster.txt)에 남긴다 — 직원이 대표이사 맵에서 한 일도
+    # 세어야 하므로 명단에서 빼면 안 된다. 대신 회원 번호 제외로 사람 줄과 '기록 없음' 양쪽에서 숨긴다.
+    rows = [[at(9, 0), 11, 3, "c1", 0, 0, None], [at(9, 5), 10, 3, "a1", 0, 0, None]]
+    snap = summarize(
+        payload(rows, roster=["대표", "직원A", "직원B", "직원C"], maps={"3": "대표"},
+                members=[*MEMBERS, {"no": 9, "name": "대표"}]),
+        KST, today=TODAY, exclude_member_nos=frozenset({1, 2, 11}),
+    )
+    assert [p.name for p in snap.people] == ["직원A"]  # 직원B(제외)는 기록이 있어도 사람 줄 없음
+    assert snap.no_record == ["대표", "직원C"]          # 직원B는 '기록 없음'에도 안 나온다
+    snap = summarize(
+        payload([], roster=["대표", "직원A"], members=[*MEMBERS, {"no": 9, "name": "대표"}]),
+        KST, today=TODAY, exclude_member_nos=frozenset({1, 2, 9}),
+    )
+    assert snap.no_record == ["직원A"]
+
+
 def test_only_unattributable_rows_leave_person_in_no_record() -> None:
     # 삭제 행의 editor는 마지막 편집자일 뿐이라, 그 사람이 오늘 무엇을 했다는 증거가 아니다 → 사람 줄을 만들지 않는다.
     snap = run([[at(9, 0), 11, 1, "d1", 2, 1, 0]])

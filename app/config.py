@@ -103,8 +103,10 @@ class Settings(BaseSettings):
     worklog_export_path: str = ""
     # 웹버전 서버가 10분마다 보내므로, 이보다 오래된 자료는 숫자 대신 '불러오지 못함'으로 보인다.
     worklog_max_age_seconds: int = Field(default=1800, ge=300, le=86400)
-    # '오늘 기록 없음' 목록에서도 뺄 회원 번호(개인이 아닌 계정). 2026-12-08 결정: 1(관리자)·2(어드민).
-    worklog_exclude_member_nos: str = "1,2"
+    # 직원별 한 일에서 뺄 회원 번호(사람 줄·'기록 없음' 둘 다). 2026-12-08 결정: 1(관리자)·2(어드민) — 개인이 아닌 계정.
+    # 2026-12-18 대표이사 지시: 9(대표이사 본인)도 뺀다("AI 브리핑이 있고 본인이 잘 안다"). 명단(.15 roster.txt)에서
+    # 빼지 않는 이유: 명단은 '어느 맵을 세나'도 정해서, 빼면 직원이 대표이사 맵에서 한 일까지 사라진다(12-17 실측 439행).
+    worklog_exclude_member_nos: str = "1,2,9"
     # 직원별 AI 한 줄 요약(2026-12-08 결정). 명단 직원의 '가지 제목'만 Anthropic으로 보낸다(이름·맵 이름 안 보냄).
     # 브리핑과 같은 ANTHROPIC_API_KEY를 쓴다. 꺼져 있으면 화면은 규칙 문장(가지 N건 · 맵)으로 대신한다.
     worklog_summary_ai_enabled: bool = True
