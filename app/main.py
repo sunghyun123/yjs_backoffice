@@ -23,6 +23,7 @@ from app.domain import (
     DashboardSnapshot,
     GoogleWorkspaceSnapshot,
     MailDayResult,
+    MailboxLink,
     ProjectMarkUpdate,
     StatusThresholds,
     TodoCreate,
@@ -164,7 +165,12 @@ def create_app(
     @app.get("/api/dashboard", response_model=DashboardSnapshot)
     async def dashboard_data(request: Request) -> DashboardSnapshot:
         dashboard_runtime: DashboardRuntime = request.app.state.dashboard_runtime
-        return dashboard_runtime.snapshot()
+        snapshot = dashboard_runtime.snapshot()
+        snapshot.mail.mailboxes = [
+            MailboxLink(account=account, url=url)
+            for account, url in runtime_settings.mailbox_links
+        ]
+        return snapshot
 
     @app.get("/api/health")
     async def health(request: Request) -> dict[str, object]:

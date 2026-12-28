@@ -274,6 +274,24 @@ class Settings(BaseSettings):
         return tuple(domains)
 
     @property
+    def mailbox_links(self) -> tuple[tuple[str, str], ...]:
+        """메일 서랍 바로가기 (계정, 웹메일 주소). 수집을 꺼 둔 계정도 페이지는 열 수 있어 함께 낸다.
+
+        Gmail은 개인·회사 2계정이지만 버튼은 하나다 — 들어가서 프로필만 바꾸면 된다(2026-12-28 결정).
+        """
+        candidates = (
+            ("daou", self.mail_daou_url),
+            ("naver", self.mail_naver_url),
+            ("hanmail", self.mail_hanmail_url),
+            ("gmail", self.mail_gmail_url),
+        )
+        return tuple(
+            (account, url.strip())
+            for account, url in candidates
+            if url.strip().lower().startswith("https://")
+        )
+
+    @property
     def worklog_excluded_members(self) -> frozenset[int]:
         return frozenset(int(raw) for raw in self.worklog_exclude_member_nos.split(",") if raw.strip())
 

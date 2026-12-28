@@ -123,6 +123,11 @@ class MailItem(BaseModel):
     mailbox_url: str
 
 
+class MailboxLink(BaseModel):
+    account: MailAccountName
+    url: str
+
+
 class MailSnapshot(BaseModel):
     refresh_interval_sec: int = 300
     fetched_at: datetime | None = None
@@ -136,6 +141,9 @@ class MailSnapshot(BaseModel):
     excluded_sender_domains: list[str] = Field(default_factory=list)
     # 제목에 "(광고)"가 있어 뺀 안 읽은 메일 수(전 계정 합). 사내 제외와 같은 이유로 화면에 밝힌다.
     excluded_ad_count: int = 0
+    # 메일 서랍의 받은편지함 바로가기. 수집 결과가 아니라 설정에서 오며 /api/dashboard가 응답할 때 채운다
+    # (안 읽은 메일이 0통이거나 수집에 실패해도 바로가기는 남아야 한다).
+    mailboxes: list[MailboxLink] = Field(default_factory=list)
 
 
 class MailMessage(BaseModel):

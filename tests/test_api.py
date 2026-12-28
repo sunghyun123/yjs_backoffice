@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app.config import Settings
-from app.domain import GoogleWorkspaceSnapshot
+from app.domain import GoogleWorkspaceSnapshot, MailSnapshot
 from app.main import create_app
 
 
@@ -92,7 +92,7 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     assert "T00:00:00+09:00" in text
     assert "eventOverlapsDay(event, todayKey)" in text
     # v2 기능은 서랍으로 옮겨 유지
-    for marker in ('id="todoInput"', 'id="googleConnectLink"', 'id="mailboxLink"'):
+    for marker in ('id="todoInput"', 'id="googleConnectLink"', 'id="mailboxLinks"'):
         assert marker in text
     # Drive는 2026-12-09 대표이사 요청으로 뺐다.
     assert 'id="driveList"' not in text
@@ -104,6 +104,31 @@ def test_dashboard_page_serves_single_screen_layout() -> None:
     for removed in ('id="projectsCard"', 'data-detail="projects"', 'id="thinkwiseUpdated"', 'renderProjects('):
         assert removed not in text
     assert "(mail.items || []).slice(0, 10)" in text
+
+
+def test_mailbox_links_do_not_depend_on_collected_mail() -> None:
+    app = create_app(
+        make_settings(mail_daou_url="https://mail.example.test/app/mail/inbox")
+    )
+    with TestClient(app) as client:
+        app.state.dashboard_runtime._snapshot.mail = MailSnapshot(  # noqa: SLF001
+            stale=True, error="1개 메일 계정 갱신 실패"
+        )
+        mail = client.get("/api/dashboard").json()["mail"]
+
+    assert mail["items"] == [] and mail["stale"] is True
+    # 수집을 켠 계정이 없어도 나오고, Gmail은 2계정이지만 하나만 나온다.
+    assert mail["mailboxes"] == [
+        {"account": "daou", "url": "https://mail.example.test/app/mail/inbox"},
+        {"account": "naver", "url": "https://mail.naver.com/"},
+        {"account": "hanmail", "url": "https://mail.daum.net/"},
+        {"account": "gmail", "url": "https://mail.google.com/"},
+    ]
+
+
+def test_mailbox_links_skip_non_https_urls() -> None:
+    settings = make_settings(mail_daou_url="#", mail_naver_url="javascript:alert(1)")
+    assert [account for account, _ in settings.mailbox_links] == ["hanmail", "gmail"]
 
 
 def test_tailscale_identity_is_required_when_enabled() -> None:

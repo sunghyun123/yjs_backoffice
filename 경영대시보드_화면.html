@@ -171,6 +171,12 @@
     position: absolute; top: 16px; right: 18px; padding: 4px 10px; border: 1px solid var(--line);
     border-radius: 8px; background: var(--surface-subtle); cursor: pointer;
   }
+  .mailboxes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .mailboxes a {
+    padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+    color: var(--text); font-size: 14px; font-weight: 650; text-decoration: none;
+  }
+  .mailboxes a:hover, .mailboxes a:focus-visible { border-color: var(--blue); background: var(--blue-soft); }
   .rows { margin: 0; padding: 0; list-style: none; }
   .rows li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .rows li.is-past { color: var(--text-faint); }
@@ -359,8 +365,9 @@
   <section data-section="mail" hidden>
     <h2 id="mailTitle">안 읽은 메일</h2>
     <p class="sub" id="mailSub"></p>
+    <nav class="mailboxes" id="mailboxLinks" aria-label="받은편지함 바로가기" hidden></nav>
     <ul class="rows" id="mailRows"></ul>
-    <p class="status-line">제목을 누르면 해당 계정의 받은편지함을 엽니다. <a id="mailboxLink" hidden>받은편지함 열기 →</a></p>
+    <p class="status-line">제목을 누르면 해당 계정의 받은편지함을 엽니다.</p>
   </section>
 
 </aside>
@@ -819,10 +826,17 @@
         box.append(main, el('div', 'item-meta', item.sender || '발신자 없음'));
         return drawerRow(`${label} · ${dateText(item.at)} ${timeText(item.at)}`, box);
       }), failed ? '마지막 자료에 메일이 없습니다.' : '안 읽은 메일이 없습니다.');
-      const mailboxLink = document.getElementById('mailboxLink');
-      const firstMailbox = safeHttpUrl(items.find((item) => item.mailbox_url)?.mailbox_url);
-      mailboxLink.hidden = !firstMailbox;
-      if (firstMailbox) { mailboxLink.href = firstMailbox; mailboxLink.target = '_blank'; mailboxLink.rel = 'noopener noreferrer'; }
+      // 바로가기는 메일 목록과 무관하게 그린다: 0통이거나 수집에 실패해도 받은편지함은 열 수 있어야 한다.
+      const mailboxNav = document.getElementById('mailboxLinks');
+      const mailboxLinks = (mail.mailboxes || []).map((box) => {
+        const href = safeHttpUrl(box.url);
+        if (!href) return null;
+        const link = el('a', '', box.account === 'daou' ? '다우오피스' : (accountMeta[box.account] || [box.account])[0]);
+        link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        return link;
+      }).filter(Boolean);
+      mailboxNav.hidden = !mailboxLinks.length;
+      mailboxNav.replaceChildren(...mailboxLinks);
     }
 
     // 프로젝트 현황 카드는 2026-12-08 사용자 요청으로 화면에서 뺐다(설치형 기준이라 안 봄).
