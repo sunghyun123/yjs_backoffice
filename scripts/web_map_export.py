@@ -7,11 +7,13 @@
   하루 272건 모두). 수정 시각으로 증분을 뜨면 지운 내용이 사본에 영원히 남는다.
 - 순서: 목록(맵 번호·이름·지문)을 보냄 → 받는 쪽이 필요한 맵 번호를 답함 → 그 맵만 보냄.
   무엇을 보냈는지 여기에 기록하지 않는다. 사본이 지워지거나 전송이 끊겨도 다음 주기에 저절로 맞는다.
-- 범위: 설정한 회원이 열 수 있고, 삭제되지 않고, 비밀번호가 없는 맵.
+- 범위: 설정한 회원이 열 수 있고, 삭제되지 않고, 비밀번호가 없는 맵. 맵 번호로 더하고 빼는 것은 아래 설정 파일로 한다.
 - 보내지 않는 것: 첨부파일(있는지만), 서식, 회원 정보, 비밀번호 관련 값.
 
 설정(웹버전 서버에만 둔다. 레포가 공개라 값은 적지 않는다):
   ~/yjs_webmap/member_no.txt   범위를 정하는 회원 번호 하나
+  ~/yjs_webmap/locked_ok.txt   비밀번호가 있어도 보낼 맵 번호(한 줄에 하나, 없으면 비밀번호 맵은 모두 뺀다)
+  ~/yjs_webmap/exclude.txt     보내지 않을 맵 번호(한 줄에 하나)
   ~/yjs_webmap/target.txt      받는 쪽 ssh 주소(user@host)
   ~/.ssh/yjs_webmap_ed25519    전송 전용 키
 
@@ -37,6 +39,8 @@ KST = ZoneInfo("Asia/Seoul")
 SCHEMA = 1
 HOME = Path.home()
 MEMBER_PATH = HOME / "yjs_webmap" / "member_no.txt"
+LOCKED_OK_PATH = HOME / "yjs_webmap" / "locked_ok.txt"
+EXCLUDE_PATH = HOME / "yjs_webmap" / "exclude.txt"
 TARGET_PATH = HOME / "yjs_webmap" / "target.txt"
 KEY_PATH = HOME / ".ssh" / "yjs_webmap_ed25519"
 # 한 번에 보내는 가지 수. 맵 하나가 이보다 커도 쪼개지 않는다(받는 쪽이 맵 단위로 교체한다).
@@ -97,17 +101,30 @@ def read_member_no(path: Path | None = None) -> int:
     return int(raw.strip())
 
 
+def read_map_numbers(path: Path) -> set[int]:
+    """`#` 뒤는 설명. 숫자가 아닌 줄은 실패로 알린다: 넘기면 빼려던 맵이 조용히 나간다."""
+    if not path.exists():
+        return set()
+    lines = (line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return {int(line) for line in lines if line}
+
+
 def build_manifest(member_no: int, now: datetime) -> dict[str, object]:
-    maps = run_sql(
+    found = run_sql(
         f"""
-SELECT DISTINCT m.Fno, IFNULL(m.filename, '')
+SELECT DISTINCT m.Fno, IFNULL(m.filename, ''), IFNULL(m.header_summary, '') LIKE '%pwSalt=%'
   FROM TB_MemberJoins j JOIN TB_MapFiles m ON m.Fno = j.Fno
  WHERE j.mb_no = {member_no} AND j.UseYN = 'Y' AND j.del_yn = 'N'
-   AND m.del_yn = 'N' AND IFNULL(m.header_summary, '') NOT LIKE '%pwSalt=%'
+   AND m.del_yn = 'N'
  ORDER BY m.Fno;
 """,
-        2,
+        3,
     )
+    locked_ok, exclude = read_map_numbers(LOCKED_OK_PATH), read_map_numbers(EXCLUDE_PATH)
+    maps = [
+        (fno, name) for fno, name, locked in found
+        if int(fno) not in exclude and (locked == "0" or int(fno) in locked_ok)
+    ]
     if not maps:
         # 회원 번호가 틀렸거나 권한표가 바뀐 것이다. 0개로 보내면 받는 쪽 사본이 전부 지워진다.
         raise RuntimeError("보낼 맵이 없습니다")
