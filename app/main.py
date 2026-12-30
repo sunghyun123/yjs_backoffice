@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app.briefing import (
@@ -51,6 +51,14 @@ from app.service import DashboardService, DemoRepository
 from app.shortcuts import ShortcutsSnapshot, load_shortcuts
 from app.state_store import DashboardStateStore
 from app.today_plan import PlanSource, WebPlanSource, demo_plan
+from app.web_map_query import (
+    MapList,
+    NotFoundError,
+    Outline,
+    RecentResult,
+    SearchResult,
+    WebMapReader,
+)
 from app.web_worklog import DemoWorklogSource, WebWorklogSource, WorklogSnapshot
 from app.worklog_summary import (
     ClaudeSummaryGenerator,
@@ -116,6 +124,10 @@ def create_app(
         worklog_snapshot=worklog_source.snapshot,
         generator=worklog_summary_generator or _make_summary_generator(runtime_settings),
         timezone=runtime_settings.timezone,
+    )
+    webmap_reader = WebMapReader(
+        runtime_settings.resolved_webmap_db_path,
+        runtime_settings.webmap_max_age_seconds,
     )
     news_runtime = NewsRuntime(
         fetcher=news_fetcher or _make_news_fetcher(runtime_settings),
@@ -220,6 +232,56 @@ def create_app(
         # '오늘'은 이 PC 시계의 순간을 설정 시간대(Asia/Seoul) 달력으로 읽어 정한다.
         today = datetime.now(runtime_settings.timezone).date()
         return day_reader.read_day(today - timedelta(days=days_ago))
+
+    def webmap_now(request: Request) -> datetime:
+        """맵 조회 문지기. 대시보드 허용 목록을 통과한 사람 중에서도 따로 허용한 계정만 지나간다."""
+        if not runtime_settings.may_read_webmap(request.headers.get("Tailscale-User-Login", "")):
+            raise HTTPException(status_code=403, detail="맵 조회가 허용되지 않은 계정입니다.")
+        return datetime.now(runtime_settings.timezone)
+
+    # 아래 넷은 async가 아닌 def: 사본 전체를 훑는 검색이 다른 요청을 막지 않게 별도 스레드에서 돈다.
+    @app.get("/api/webmap/maps", response_model=MapList)
+    def webmap_maps(now: datetime = Depends(webmap_now)) -> MapList:
+        return webmap_reader.maps(now)
+
+    @app.get("/api/webmap/search", response_model=SearchResult)
+    def webmap_search(
+        q: str = Query(min_length=1, max_length=100),
+        fno: int | None = Query(default=None, ge=1),
+        limit: int = Query(default=30, ge=1, le=100),
+        now: datetime = Depends(webmap_now),
+    ) -> SearchResult:
+        try:
+            return webmap_reader.search(now, q, fno, limit)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/webmap/nodes", response_model=Outline)
+    def webmap_nodes(
+        fno: int = Query(ge=1),
+        guid: str | None = Query(default=None, min_length=1, max_length=100),
+        levels: int = Query(default=3, ge=1, le=20),
+        limit: int = Query(default=300, ge=1, le=1000),
+        now: datetime = Depends(webmap_now),
+    ) -> Outline:
+        try:
+            return webmap_reader.outline(now, fno, guid, levels, limit)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/webmap/recent", response_model=RecentResult)
+    def webmap_recent(
+        days: int = Query(default=1, ge=1, le=31),
+        fno: int | None = Query(default=None, ge=1),
+        limit: int = Query(default=50, ge=1, le=200),
+        now: datetime = Depends(webmap_now),
+    ) -> RecentResult:
+        try:
+            return webmap_reader.recent(now, days, fno, limit)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/google/oauth/start", include_in_schema=False)
     async def google_oauth_start() -> RedirectResponse:

@@ -127,6 +127,14 @@ class Settings(BaseSettings):
     # 목록 맨 아래에 고정할 직원 이름 1명(사용자 요청). 실명이므로 운영 .env에만 둔다.
     attendance_pin_last: str = ""
 
+    # 씽크와이즈 맵 조회(Claude용). scripts/receive_web_map.py가 쓰는 사본을 읽는다.
+    webmap_db_path: str = "data/webmap/webmap.db"
+    # 전송은 10분마다다. 이보다 오래되면 답에 '오래됨'을 붙인다(내용은 그대로 준다).
+    webmap_max_age_seconds: int = Field(default=1800, ge=300, le=86400)
+    # 맵을 볼 수 있는 Tailscale 로그인(쉼표 구분). 대시보드 허용 목록과 따로 둔다: 대표이사 개인 맵까지 들어 있어
+    # 대시보드를 보는 다른 계정에 저절로 열리면 안 된다. 비어 있으면 아무도 못 본다.
+    webmap_allowed_tailscale_users: str = ""
+
     @field_validator("app_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -310,6 +318,17 @@ class Settings(BaseSettings):
             return None
         path = Path(raw_path)
         return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def resolved_webmap_db_path(self) -> Path:
+        path = Path(self.webmap_db_path.strip())
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def may_read_webmap(self, login: str) -> bool:
+        if not self.app_trust_tailscale_headers:
+            return True  # 개발 PC. 운영(production)은 헤더 검증 없이는 기동하지 않는다
+        allowed = {user.lower() for user in self._comma_set(self.webmap_allowed_tailscale_users)}
+        return login.strip().lower() in allowed
 
     @staticmethod
     def _comma_set(raw: str) -> frozenset[str]:
