@@ -1,0 +1,42 @@
+{
+  "manifest_version": "0.3",
+  "name": "yj-thinkwise",
+  "display_name": "YJ 씽크와이즈",
+  "version": "0.1.0",
+  "description": "씽크와이즈 맵을 찾아 읽습니다 (읽기 전용).",
+  "author": {
+    "name": "YJ 경영지원"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "YJ_SERVER_URL": "${user_config.server_url}"
+      }
+    }
+  },
+  "user_config": {
+    "server_url": {
+      "type": "string",
+      "title": "대시보드 서버 주소",
+      "description": "Tailscale 비공개 주소 (https://로 시작). 이 PC에서 Tailscale이 켜져 있어야 연결됩니다.",
+      "required": true,
+      "default": "https://yj-dashboard.tail7cbfd2.ts.net"
+    }
+  },
+  "tools": [
+    { "name": "search_maps", "description": "모든 맵에서 낱말로 가지를 찾습니다 (읽기 전용)." },
+    { "name": "read_map", "description": "맵이나 가지 하나의 아래 내용을 읽습니다 (읽기 전용)." },
+    { "name": "recent_changes", "description": "최근 며칠 동안 바뀐 가지를 봅니다 (읽기 전용)." },
+    { "name": "list_maps", "description": "볼 수 있는 맵 목록을 봅니다 (읽기 전용)." }
+  ],
+  "compatibility": {
+    "platforms": ["win32"],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}
