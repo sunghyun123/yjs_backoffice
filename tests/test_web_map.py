@@ -203,7 +203,7 @@ def test_title_text(raw: str, expected: str) -> None:
 
 def test_manifest_scope_and_empty_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[str] = []
-    answers = iter([[["1", "가맵.twdx"], ["2", "빈맵"]], [["1", "3", "77", "2026-12-30 10:00:00.000"]]])
+    answers = iter([[["1", "가맵.twdx", "0"], ["2", "빈맵", "0"], ["3", "잠근맵", "1"]], [["1", "3", "77", "2026-12-30 10:00:00.000"]]])
     monkeypatch.setattr(export, "run_sql", lambda sql, _c: (asked.append(sql), next(answers))[1])
     manifest = export.build_manifest(9, NOW)
     assert manifest["maps"] == [
@@ -213,6 +213,35 @@ def test_manifest_scope_and_empty_scope(monkeypatch: pytest.MonkeyPatch) -> None
     assert "pwSalt" in asked[0] and "mb_no = 9" in asked[0]
     monkeypatch.setattr(export, "run_sql", lambda _sql, _c: [])
     with pytest.raises(RuntimeError):
+        export.build_manifest(9, NOW)
+
+
+@pytest.mark.parametrize(("locked_ok", "exclude", "expected"), [
+    (None, None, [1, 2]),                       # 비밀번호 맵은 기본으로 빠진다
+    ("3  # 설명\n\n", None, [1, 2, 3]),          # 적은 것만 들어오고 4는 그대로 빠진다
+    ("3\n", "2\n3\n", [1]),                     # 둘 다 적으면 빼는 쪽이 이긴다
+    ("99\n", None, [1, 2]),                     # 열람 권한이 없는 맵은 적어도 들어오지 않는다
+])
+def test_map_number_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    locked_ok: str | None, exclude: str | None, expected: list[int],
+) -> None:
+    for name, text in (("LOCKED_OK_PATH", locked_ok), ("EXCLUDE_PATH", exclude)):
+        path = tmp_path / name
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        monkeypatch.setattr(export, name, path)
+    found = [["1", "가", "0"], ["2", "나", "0"], ["3", "다", "1"], ["4", "라", "1"]]
+    monkeypatch.setattr(export, "run_sql", lambda _sql, columns: found if columns == 3 else [])
+    assert [m["fno"] for m in export.build_manifest(9, NOW)["maps"]] == expected
+
+
+def test_broken_map_number_setting_stops_sending(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "exclude.txt"
+    path.write_text("십\n", encoding="utf-8")
+    monkeypatch.setattr(export, "EXCLUDE_PATH", path)
+    monkeypatch.setattr(export, "run_sql", lambda _sql, _c: [["1", "가", "0"]])
+    with pytest.raises(ValueError):
         export.build_manifest(9, NOW)
 
 
